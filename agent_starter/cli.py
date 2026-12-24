@@ -28,7 +28,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            encoding = (stream.encoding or "").lower().replace("-", "").replace("_", "")
+            if encoding != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     args = build_parser().parse_args(argv)
 
     if args.list_providers:
