@@ -49,6 +49,8 @@
   .bot .text, .answer .text{white-space:pre-wrap;overflow-wrap:anywhere}
   .turn{align-self:flex-end;display:flex;flex-direction:column;gap:8px;width:100%;max-width:94%;min-width:0}
   .answer{animation:pop .22s ease}
+  .answer img{display:block;width:100%;max-width:100%;height:auto;border-radius:12px;
+              margin-top:10px;border:1px solid #1b3d5c;background:#08192a}
 
   /* --- tool strip --------------------------------------------------- */
   .tools{display:flex;flex-direction:column;gap:7px;min-width:0}
@@ -224,6 +226,7 @@
     calculate: 'حساب',
     wikipedia_summary: 'بحث في ويكيبيديا',
     fetch_url: 'جلب صفحة من الويب',
+    page_image: 'صورة من الموقع',
     read_data_file: 'قراءة ملف'
   };
   const label = name => LABELS[name] || 'أداة';
@@ -234,6 +237,7 @@
     if(name === 'calculate') return args.expression || '';
     if(name === 'wikipedia_summary') return args.query || '';
     if(name === 'fetch_url') return (args.url || '').replace(/^https?:\/\//, '');
+    if(name === 'page_image') return (args.url || '').replace(/^https?:\/\//, '');
     if(name === 'read_data_file') return args.path || '';
     return '';
   }
@@ -260,16 +264,29 @@
     if(state.answer) return state.answer;
     const box = el('div','answer');
     const text = el('div','text','');
+    const img = el('img','answer-img');
+    img.style.display = 'none';
+    img.alt = '';
     const meta = el('div','meta','');
     const foot = el('div','foot');
     const info = el('button','info','i');
     info.type = 'button'; info.title = 'تفاصيل الرد'; info.setAttribute('aria-label','تفاصيل الرد');
     foot.appendChild(info);
-    box.append(text, meta, foot);
+    box.append(text, img, meta, foot);
     info.addEventListener('click', () => meta.classList.toggle('show'));
     state.turn.appendChild(box);
-    state.answer = {box, text, meta};
+    state.answer = {box, text, img, meta};
+    if(state.imageUrl){ showImage(state); }
     return state.answer;
+  }
+
+  function showImage(state){
+    if(!state.answer || !state.imageUrl) return;
+    const img = state.answer.img;
+    img.onerror = () => { img.style.display = 'none'; };
+    img.src = state.imageUrl;
+    img.style.display = 'block';
+    scroll();
   }
 
   function createTool(container, name){
@@ -355,12 +372,20 @@
           const out = String(ev.result == null ? '' : ev.result).trim();
           resultSlot.textContent = out || '—';
           resultSlot = null;
+          if(out.indexOf('IMAGE: ') === 0){
+            state.imageUrl = out.slice(7).trim();
+            showImage(state);
+          }
         }
       }
       else if(ev.type === 'answer'){
         thinking.remove();
         const a = ensureAnswer(state);
-        a.text.textContent = ev.answer || '(مفيش رد)';
+        let body = ev.answer || '(مفيش رد)';
+        if(state.imageUrl){
+          body = body.split(state.imageUrl).join('').replace(/[:\s\u060C,.-]+$/u, '').trim();
+        }
+        a.text.textContent = body || 'الصورة في الأسفل.';
         setMeta(a.meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
         scroll();
       }

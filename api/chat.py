@@ -37,6 +37,9 @@ WEB_SYSTEM_PROMPT = (
     "Never guess and never answer from memory alone.\n"
     "- If wikipedia_summary reports that no article was found, say exactly that: "
     "«ويكيبيديا مافهاش صفحة عن …». Do not turn it into \"I have no information\".\n"
+    "- If the user asks for a picture, photo or screenshot of a site, call page_image and then say in "
+    "one short line that the picture is below. Never answer that you cannot send images.\n"
+    "- Keep brackets balanced: every ( opens and closes once, and keep lists inside brackets simple.\n"
     "- If a capability is genuinely missing, say it in ONE short line and stop. No apology paragraph.\n"
 )
 

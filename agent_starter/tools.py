@@ -21,6 +21,7 @@ import ast
 import datetime as dt
 import ipaddress
 import operator
+import re
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -259,6 +260,122 @@ def html_to_text(html: str) -> str:
     return parser.text()
 
 
+_META_IMAGE = re.compile(
+    r"""<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image(?::url|:secure_url)?|twitter:image(?::src)?)["'][^>]*>""",
+    re.IGNORECASE,
+)
+_CONTENT_ATTR = re.compile(r"""content\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_SRC_ATTR = re.compile(r"""\bsrc\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+_DIM_ATTR = re.compile(r"""\b(width|height)\s*=\s*["']?(\d+)""", re.IGNORECASE)
+MAX_IMAGE_BYTES = 5_000_000
+
+
+def _best_img_tag(html: str) -> str | None:
+    """The largest sensible <img> on the page, ignoring logos, icons and svg."""
+    best: tuple[int, str] | None = None
+    for tag in _IMG_TAG.findall(html):
+        match = _SRC_ATTR.search(tag)
+        if not match:
+            continue
+        src = match.group(1).strip()
+        lowered = src.lower()
+        if lowered.startswith(("data:", "blob:")) or lowered.endswith(".svg") or "logo" in lowered:
+            continue
+        dims = {name.lower(): int(value) for name, value in _DIM_ATTR.findall(tag)}
+        width, height = dims.get("width", 0), dims.get("height", 0)
+        if width and height and (width < 200 or height < 200):
+            continue
+        score = width * height if width and height else 1
+        if best is None or score > best[0]:
+            best = (score, src)
+    return best[1] if best else None
+
+
+def page_image(url: str) -> str:
+    """Find the page's main image and return "IMAGE: <https url>", or a short ERROR.
+
+    Order: og:image, then twitter:image, then the largest reasonable <img>.
+    Only https images that are small enough to load in a chat are returned.
+    """
+    import requests
+
+    current = (url or "").strip()
+    if not current:
+        return "ERROR: give me a URL to look at."
+    if "://" not in current:
+        current = "https://" + current
+
+    headers = {"User-Agent": FETCH_USER_AGENT, "Accept": "text/html,*/*;q=0.8"}
+    html = ""
+    final_url = current
+    for _hop in range(MAX_REDIRECTS + 1):
+        reason = blocked_url_reason(current)
+        if reason:
+            return f"ERROR: refusing to look at {current}: {reason}."
+        try:
+            response = requests.get(current, headers=headers, timeout=FETCH_TIMEOUT, allow_redirects=False, stream=True)
+        except requests.Timeout:
+            return f"ERROR: {current} did not answer within {FETCH_TIMEOUT} seconds."
+        except requests.RequestException as exc:
+            return f"ERROR: could not reach {current} ({type(exc).__name__})."
+        try:
+            status = response.status_code
+            location = response.headers.get("location") or ""
+            body = bytearray()
+            if status == 200:
+                for chunk in response.iter_content(32768):
+                    body.extend(chunk)
+                    if len(body) >= 300_000:
+                        break
+        finally:
+            response.close()
+        if status in {301, 302, 303, 307, 308} and location:
+            current = urljoin(current, location)
+            continue
+        if status != 200:
+            return f"ERROR: {current} returned HTTP {status}."
+        final_url = current
+        html = bytes(body).decode("utf-8", "replace")
+        break
+    else:
+        return "ERROR: too many redirects."
+
+    candidate = None
+    for tag in _META_IMAGE.findall(html):
+        match = _CONTENT_ATTR.search(tag)
+        if match and match.group(1).strip():
+            candidate = match.group(1).strip()
+            break
+    if not candidate:
+        candidate = _best_img_tag(html)
+    if not candidate:
+        return f"ERROR: {final_url} has no usable image."
+
+    absolute = urljoin(final_url, candidate)
+    parts = urlsplit(absolute)
+    if parts.scheme == "http":
+        absolute = "https://" + absolute[len("http://") :]
+        parts = urlsplit(absolute)
+    if parts.scheme != "https":
+        return f"ERROR: {final_url} has no https image."
+    if blocked_url_reason(absolute):
+        return f"ERROR: {final_url} points at an image we will not load."
+
+    try:
+        head = requests.head(absolute, headers={"User-Agent": FETCH_USER_AGENT}, timeout=6, allow_redirects=True)
+        kind = (head.headers.get("content-type") or "").lower()
+        size = int(head.headers.get("content-length") or 0)
+        if kind and not kind.startswith("image/"):
+            return f"ERROR: {final_url} main image is not an image ({kind.split(';')[0]})."
+        if size and size > MAX_IMAGE_BYTES:
+            return f"ERROR: {final_url} main image is too large to show ({size // 1024} KB)."
+    except (requests.RequestException, ValueError):
+        pass
+
+    return f"IMAGE: {absolute}"
+
+
 def fetch_url(url: str, max_chars: int = 4000) -> str:
     """Fetch a public page and return its readable text plus the final URL.
 
@@ -433,6 +550,21 @@ def build_default_registry() -> ToolRegistry:
             raise FileNotFoundError(path)
         text = target.read_text(encoding="utf-8", errors="replace")
         return text[:4000]
+
+    @registry.tool(
+        "page_image",
+        "Find the main picture of a web page and return its image URL. Use this when the user asks "
+        "for a photo, picture or screenshot of a site.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "the page to look at, e.g. https://example.com"},
+            },
+            "required": ["url"],
+        },
+    )
+    def page_image_tool(url: str) -> str:
+        return page_image(url)
 
     @registry.tool(
         "fetch_url",
