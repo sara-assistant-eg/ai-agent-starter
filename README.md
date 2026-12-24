@@ -46,6 +46,9 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 ```bat
 .venv\Scripts\activate.bat
 ```
+
+على Windows، الـ CLI بيفرض UTF-8؛ لو العربي لسه ظاهر معكوس بصريًا فده قيد bidi في الـ console، استخدم Windows Terminal أو وجّه الإخراج لملف وافتحه في VS Code.
+
 **macOS/Linux:**
 ```bash
 source .venv/bin/activate
