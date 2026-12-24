@@ -4,9 +4,16 @@
     "api/chat.py": {
       "maxDuration": 60,
       "includeFiles": "agent_starter/**"
+    },
+    "api/img.py": {
+      "maxDuration": 20,
+      "includeFiles": "agent_starter/**"
     }
   },
   "rewrites": [
-    { "source": "/", "destination": "/index.html" }
+    {
+      "source": "/",
+      "destination": "/index.html"
+    }
   ]
 }

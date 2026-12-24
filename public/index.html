@@ -107,7 +107,8 @@
   .meta{display:none;margin-top:6px;font-size:11px;color:var(--muted);
         font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:isolate;text-align:left;
         overflow-wrap:anywhere}
-  .meta.show{display:block}
+  .meta{display:none !important}
+  .meta.show{display:block !important}
 
   .thinking{align-self:flex-end;color:var(--muted);font-size:13px;display:flex;gap:9px;align-items:center;padding:6px 2px}
   .dots span{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--teal);margin:0 2px;animation:b 1.1s infinite}
@@ -217,6 +218,8 @@
   const codeInput = document.getElementById('code');
 
   let code = sessionStorage.getItem('agent_code') || '';
+  const history = [];
+  const proxyImg = u => '/api/img?u=' + encodeURIComponent(u);
   let session = localStorage.getItem('agent_session');
   if(!session){ session = 'web-' + Math.random().toString(36).slice(2,10); localStorage.setItem('agent_session', session); }
   if(code){ lock.style.display = 'none'; }
@@ -267,6 +270,9 @@
     const img = el('img','answer-img');
     img.style.display = 'none';
     img.alt = '';
+    img.loading = 'eager';
+    img.referrerPolicy = 'no-referrer';
+    img.decoding = 'async';
     const meta = el('div','meta','');
     const foot = el('div','foot');
     const info = el('button','info','i');
@@ -284,7 +290,7 @@
     if(!state.answer || !state.imageUrl) return;
     const img = state.answer.img;
     img.onerror = () => { img.style.display = 'none'; };
-    img.src = state.imageUrl;
+    img.src = proxyImg(state.imageUrl);
     img.style.display = 'block';
     scroll();
   }
@@ -337,6 +343,8 @@
   }
 
   async function ask(text){
+    const prior = history.slice(-12);
+    history.push({role:'user', content:text});
     addUser(text);
     const state = newTurn();
     const thinking = el('div','thinking');
@@ -384,8 +392,16 @@
         let body = ev.answer || '(مفيش رد)';
         if(state.imageUrl){
           body = body.split(state.imageUrl).join('').replace(/[:\s\u060C,.-]+$/u, '').trim();
+        } else {
+          const found = body.match(/https?:\/\/[^\s)"'»]+?\.(?:png|jpe?g|webp|gif|avif|svg)(?:\?[^\s)"'»]*)?/i);
+          if(found){
+            state.imageUrl = found[0];
+            body = body.split(found[0]).join('').replace(/[:\s\u060C,.-]+$/u, '').trim();
+            showImage(state);
+          }
         }
-        a.text.textContent = body || 'الصورة في الأسفل.';
+        a.text.textContent = body || (state.imageUrl ? 'الصورة في الأسفل.' : '(مفيش رد)');
+        history.push({role:'assistant', content:(body || '').slice(0, 1200)});
         setMeta(a.meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
         scroll();
       }
@@ -400,7 +416,7 @@
     try{
       const res = await fetch('/api/chat', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({code, message:text, session, stream:true})
+        body: JSON.stringify({code, message:text, session, stream:true, history: prior})
       });
 
       if(!res.ok){

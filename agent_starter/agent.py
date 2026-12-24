@@ -97,13 +97,44 @@ class Agent:
             raise AgentError(f"{type(exc).__name__}: {exc}") from exc
 
     # -- the loop -------------------------------------------------------
-    def run(self, message: str, session_id: str | None = None) -> AgentResult:
+    @staticmethod
+    def clean_history(history: Any) -> list[dict[str, Any]]:
+        """Prior turns handed in by the caller, filtered to plain user/assistant text.
+
+        A serverless host keeps no durable memory between requests, so the web
+        layer replays the conversation it already rendered in the page.
+        """
+        if not isinstance(history, list):
+            return []
+        cleaned: list[dict[str, Any]] = []
+        for item in history[-12:]:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role")
+            content = item.get("content")
+            if role not in {"user", "assistant"} or not isinstance(content, str):
+                continue
+            content = content.strip()
+            if not content:
+                continue
+            cleaned.append({"role": role, "content": content[:1200]})
+        return cleaned
+
+    def run(
+        self,
+        message: str,
+        session_id: str | None = None,
+        history: Any = None,
+    ) -> AgentResult:
         session = session_id or self.session_id
         result = AgentResult(text="")
         try:
             text = self.guardrails.check_input(message)
             messages: list[dict[str, Any]] = [{"role": "system", "content": self.system_prompt}]
-            if self.memory is not None:
+            prior = self.clean_history(history)
+            if prior:
+                messages.extend(prior)
+            elif self.memory is not None:
                 messages.extend(self.memory.history(session, self.history_limit))
             messages.append({"role": "user", "content": text})
             self._remember(session, {"role": "user", "content": text})

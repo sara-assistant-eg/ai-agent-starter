@@ -39,6 +39,10 @@ WEB_SYSTEM_PROMPT = (
     "«ويكيبيديا مافهاش صفحة عن …». Do not turn it into \"I have no information\".\n"
     "- If the user asks for a picture, photo or screenshot of a site, call page_image and then say in "
     "one short line that the picture is below. Never answer that you cannot send images.\n"
+    "- The earlier turns of this conversation are above. When the user says «اعرضها هنا», «ورّيني الصورة», "
+    "«تاني» or refers back to something already discussed, use that earlier turn: call page_image again with "
+    "the same URL instead of asking which site they mean. Never ask the user to repeat a URL they already gave.\n"
+    "- Never print an image URL or a link as text. The interface shows the picture itself.\n"
     "- Keep brackets balanced: every ( opens and closes once, and keep lists inside brackets simple.\n"
     "- If a capability is genuinely missing, say it in ONE short line and stop. No apology paragraph.\n"
 )
@@ -84,6 +88,25 @@ def _rate_ok(ip: str) -> bool:
     hits.append(now)
     _HITS[ip] = hits
     return True
+
+
+def _history_of(data: dict) -> list[dict]:
+    """The browser replays its own transcript; keep only plain user/assistant text."""
+    raw = data.get("history")
+    if not isinstance(raw, list):
+        return []
+    turns: list[dict] = []
+    for item in raw[-12:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            continue
+        content = content.strip()
+        if content:
+            turns.append({"role": role, "content": content[:1200]})
+    return turns
 
 
 def _same(a: str, b: str) -> bool:
@@ -135,7 +158,7 @@ def _model_chain(settings) -> list[str]:
     return chain
 
 
-def _run_agent(settings, message: str, session: str, tools=None):
+def _run_agent(settings, message: str, session: str, tools=None, history=None):
     """Run the agent, moving to the next model when one refuses (daily cap, outage).
 
     Groq's free tier caps requests per model per day, so the second model is
@@ -148,7 +171,7 @@ def _run_agent(settings, message: str, session: str, tools=None):
     for name in _model_chain(settings):
         settings.model = name
         try:
-            return _make_agent(settings, tools).run(message, session_id=session), name
+            return _make_agent(settings, tools).run(message, session_id=session, history=history), name
         except AgentError as exc:
             last = exc
             _log_error(f"model {name}", exc)
@@ -176,7 +199,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Allow", "GET, POST, OPTIONS")
         self.end_headers()
 
-    def _stream(self, message: str, session: str, started: float) -> None:
+    def _stream(self, message: str, session: str, started: float, history=None) -> None:
         """Server-sent events: one message per tool call, then the answer."""
         try:
             self.send_response(200)
@@ -202,7 +225,7 @@ class handler(BaseHTTPRequestHandler):
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(), emit)
-                result, model_used = _run_agent(settings, message, session, tools=registry)
+                result, model_used = _run_agent(settings, message, session, tools=registry, history=history)
                 emit(
                     {
                         "type": "answer",
@@ -295,14 +318,16 @@ class handler(BaseHTTPRequestHandler):
             self._send(500, {"error": GENERIC_MESSAGE})
             return
 
+        history = _history_of(data)
+
         if data.get("stream"):
-            self._stream(message, session, started)
+            self._stream(message, session, started, history=history)
             return
 
         try:
             settings = Settings.from_env()
             settings.memory_path = _memory_path()
-            result, model_used = _run_agent(settings, message, session)
+            result, model_used = _run_agent(settings, message, session, history=history)
         except ConfigError as exc:
             _log_error("config", exc)
             self._send(500, {"error": GENERIC_MESSAGE})
