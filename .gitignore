@@ -16,3 +16,5 @@ out.txt
 agent_memory.sqlite3
 *.sqlite3
 .DS_Store
+.vercel
+.env*

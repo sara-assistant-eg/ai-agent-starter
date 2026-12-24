@@ -1,0 +1,13 @@
+.git
+.venv
+.vercel
+__pycache__
+*.pyc
+tests
+examples
+docs
+conftest.py
+out.txt
+agent_memory.sqlite3
+pyproject.toml
+.env.local

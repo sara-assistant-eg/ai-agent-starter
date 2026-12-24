@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>وكيل ذكاء اصطناعي — نسخة الويب</title>
+<style>
+  :root{
+    --navy:#071322; --navy2:#0b2138; --card:#0e2942; --line:#1d4a6b;
+    --teal:#22c3ae; --teal-dim:#12897c; --ink:#eaf4f7; --muted:#93b4c6;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:
+      radial-gradient(1100px 600px at 85% -10%, #0d3a4f 0%, transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, #0a2c3f 0%, transparent 55%),
+      var(--navy);
+    color:var(--ink);
+    font-family:"Segoe UI","Noto Kufi Arabic",Tahoma,system-ui,sans-serif;
+    display:flex; flex-direction:column; min-height:100vh;
+    overflow-x:hidden;
+  }
+  header{
+    display:flex; align-items:center; gap:12px; padding:16px 18px;
+    border-bottom:1px solid rgba(34,195,174,.18);
+  }
+  .logo{
+    width:36px;height:36px;border-radius:10px;flex:0 0 auto;
+    background:linear-gradient(140deg,var(--teal),#146b8f);
+    display:grid;place-items:center;font-weight:800;color:#05202b;font-size:17px;
+  }
+  header h1{font-size:16px;margin:0;font-weight:700}
+  header p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+  .badge{
+    margin-inline-start:auto;font-size:11px;color:var(--teal);
+    border:1px solid rgba(34,195,174,.35);border-radius:999px;padding:5px 10px;white-space:nowrap;
+  }
+  main{flex:1;display:flex;flex-direction:column;max-width:820px;width:100%;margin:0 auto;padding:0 14px;min-width:0}
+  #thread{flex:1;overflow-y:auto;padding:18px 0 8px;display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:94%;line-height:1.8;font-size:15px;animation:pop .22s ease;min-width:0}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .me{align-self:flex-start;background:linear-gradient(135deg,#1b5f7a,#17506a);border:1px solid #24688a;
+      border-radius:16px 16px 4px 16px;padding:10px 14px;overflow-wrap:anywhere}
+  .bot{align-self:flex-end;background:var(--card);border:1px solid var(--line);
+       border-radius:16px 16px 16px 4px;padding:11px 13px;width:100%;min-width:0}
+  .bot .text{white-space:pre-wrap;overflow-wrap:anywhere}
+
+  /* --- tool strip --------------------------------------------------- */
+  .tools{display:flex;flex-direction:column;gap:7px;margin-bottom:9px;min-width:0}
+  .tool{
+    border:1px solid rgba(34,195,174,.32);background:rgba(34,195,174,.07);
+    border-radius:11px;overflow:hidden;width:100%;min-width:0;
+    animation:pop .25s ease;
+  }
+  .tool-head{
+    display:flex;align-items:center;gap:8px;width:100%;min-width:0;
+    background:none;border:0;border-radius:0;padding:9px 11px;
+    color:#9ff5e8;font-family:inherit;font-size:12.5px;font-weight:700;
+    text-align:start;cursor:pointer;
+  }
+  .tool-head .tname{flex:0 0 auto;white-space:nowrap}
+  .tool-head .tval{
+    flex:1 1 auto;min-width:0;direction:ltr;unicode-bidi:isolate;text-align:left;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;font-weight:400;
+    color:#cfe9f2;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .tool-head .tcount{
+    flex:0 0 auto;direction:ltr;font-family:ui-monospace,Menlo,monospace;font-size:10.5px;
+    background:rgba(34,195,174,.22);border-radius:6px;padding:1px 6px;color:#bff6ec;
+  }
+  .tool-head .chev{flex:0 0 auto;margin-inline-start:auto;opacity:.55;font-size:10px;transition:transform .15s}
+  .tool[data-open="true"] .chev{transform:rotate(180deg)}
+  .tool-body{display:none;padding:0 11px 10px;border-top:1px dashed rgba(34,195,174,.22)}
+  .tool[data-open="true"] .tool-body{display:block}
+  .call + .call{margin-top:9px;padding-top:9px;border-top:1px dotted rgba(34,195,174,.18)}
+  .tline{display:flex;gap:7px;align-items:baseline;margin-top:7px;min-width:0}
+  .tline .k{flex:0 0 auto;color:var(--muted);font-size:11px}
+  .tline code{
+    flex:1 1 auto;min-width:0;direction:ltr;unicode-bidi:isolate;text-align:left;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#cfe9f2;
+    white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+  }
+  .tline code.res{color:#8ff0e2}
+
+  /* --- meta behind the info icon ------------------------------------ */
+  .info{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:22px;height:22px;padding:0;border-radius:50%;flex:0 0 auto;
+    background:transparent;border:1px solid rgba(147,180,198,.35);color:var(--muted);
+    font-size:11px;font-weight:400;cursor:pointer;
+  }
+  .bot .foot{display:flex;justify-content:flex-start;margin-top:8px}
+  .meta{display:none;margin-top:6px;font-size:11px;color:var(--muted);
+        font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:isolate;text-align:left;
+        overflow-wrap:anywhere}
+  .meta.show{display:block}
+
+  .thinking{align-self:flex-end;color:var(--muted);font-size:13px;display:flex;gap:9px;align-items:center;padding:6px 2px}
+  .dots span{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--teal);margin:0 2px;animation:b 1.1s infinite}
+  .dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+  @keyframes b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+  .err{color:#ffd0d0;background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.45);
+       border-radius:12px;padding:10px 13px;font-size:13.5px;margin-top:6px;overflow-wrap:anywhere}
+
+  form{display:flex;gap:9px;padding:12px 0 18px;position:sticky;bottom:0;
+       background:linear-gradient(180deg,transparent,var(--navy) 35%)}
+  input[type=text]{
+    flex:1;min-width:0;background:#0a2135;border:1px solid var(--line);color:var(--ink);
+    border-radius:14px;padding:13px 15px;font-size:15px;font-family:inherit;outline:none;
+  }
+  input[type=text]:focus{border-color:var(--teal-dim);box-shadow:0 0 0 3px rgba(34,195,174,.12)}
+  #send{
+    background:linear-gradient(140deg,var(--teal),#159d8c);color:#04212a;border:0;border-radius:14px;
+    padding:0 20px;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;
+  }
+  #send:disabled{opacity:.45;cursor:not-allowed}
+  .suggest{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:8px}
+  .suggest button{
+    background:rgba(255,255,255,.04);color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:8px 12px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;
+  }
+
+  /* lock screen */
+  #lock{position:fixed;inset:0;background:rgba(4,12,20,.93);backdrop-filter:blur(7px);
+        display:grid;place-items:center;padding:18px;z-index:50}
+  .lockcard{width:100%;max-width:400px;background:linear-gradient(170deg,#0d2942,#0a1c2e);
+            border:1px solid var(--line);border-radius:22px;padding:26px 22px;text-align:center;
+            box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .lockcard h2{margin:0 0 6px;font-size:18px}
+  .lockcard p{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.7}
+  .codebox{
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;letter-spacing:4px;font-weight:700;
+    color:#9ff5e8;background:rgba(34,195,174,.09);border:1px dashed rgba(34,195,174,.5);
+    border-radius:14px;padding:13px 8px;margin:0 0 16px;direction:ltr;
+  }
+  .lockcard input{margin-bottom:10px;text-align:center;letter-spacing:3px;direction:ltr;font-family:ui-monospace,monospace}
+  #lockGo{width:100%;height:46px;background:linear-gradient(140deg,var(--teal),#159d8c);color:#04212a;
+          border:0;border-radius:14px;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
+  .hint{font-size:11.5px;color:var(--muted);margin-top:12px}
+
+  @media (max-width:560px){
+    header{padding:13px 14px}
+    header p{font-size:11.5px}
+    .badge{display:none}
+    .msg{font-size:14.5px}
+    main{padding:0 10px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">و</div>
+  <div>
+    <h1>وكيل ذكاء اصطناعي حقيقي</h1>
+    <p>بيفكر، بينادي أدوات، وبيرد</p>
+  </div>
+  <div class="badge">المفتاح على السيرفر</div>
+</header>
+
+<main>
+  <div id="thread">
+    <div class="msg bot">
+      <div class="text">أهلاً 👋 أنا وكيل ذكاء اصطناعي، ورايا كود حقيقي: حلقة agent loop + أدوات + ذاكرة + guardrails.
+
+اسألني حاجة محتاجة أداة، وشوف الأداة بتشتغل قدامك.</div>
+    </div>
+  </div>
+
+  <div class="suggest">
+    <button data-q="كم الساعة دلوقتي في القاهرة؟">كم الساعة في القاهرة؟</button>
+    <button data-q="احسب 850 * 0.14 + 12">احسب 850 × 0.14 + 12</button>
+    <button data-q="من هو صلاح الدين الأيوبي؟">مين صلاح الدين؟</button>
+  </div>
+
+  <form id="f">
+    <input id="q" type="text" placeholder="اكتب سؤالك…" autocomplete="off" />
+    <button id="send" type="submit">ابعت</button>
+  </form>
+</main>
+
+<div id="lock">
+  <div class="lockcard">
+    <h2>كود الدخول</h2>
+    <p>اللينك عام، فمحتاج الكود ده علشان تستخدمه.</p>
+    <div class="codebox" id="codeShown">SARA2026</div>
+    <form id="lf" style="display:block;padding:0">
+      <input id="code" type="text" placeholder="الكود" autocomplete="off" />
+      <button id="lockGo" type="submit">دخول</button>
+    </form>
+    <div class="hint">الجلسة بتفضل مفتوحة في التاب ده.</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const thread = document.getElementById('thread');
+  const form = document.getElementById('f');
+  const input = document.getElementById('q');
+  const sendBtn = document.getElementById('send');
+  const lock = document.getElementById('lock');
+  const lockForm = document.getElementById('lf');
+  const codeInput = document.getElementById('code');
+
+  let code = sessionStorage.getItem('agent_code') || '';
+  let session = localStorage.getItem('agent_session');
+  if(!session){ session = 'web-' + Math.random().toString(36).slice(2,10); localStorage.setItem('agent_session', session); }
+  if(code){ lock.style.display = 'none'; }
+
+  const LABELS = {
+    get_current_time: 'الوقت والتاريخ',
+    calculate: 'حساب',
+    wikipedia_summary: 'بحث في ويكيبيديا',
+    read_data_file: 'قراءة ملف'
+  };
+  const label = name => LABELS[name] || 'أداة';
+
+  function shortValue(name, args){
+    args = args || {};
+    if(name === 'get_current_time') return args.timezone || 'Africa/Cairo';
+    if(name === 'calculate') return args.expression || '';
+    if(name === 'wikipedia_summary') return args.query || '';
+    if(name === 'read_data_file') return args.path || '';
+    return '';
+  }
+
+  function el(tag, cls, text){ const n=document.createElement(tag); if(cls) n.className=cls; if(text!==undefined) n.textContent=text; return n; }
+  function scroll(){ thread.scrollTop = thread.scrollHeight; }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  function addUser(text){
+    const m = el('div','msg me'); m.appendChild(el('div','text',text)); thread.appendChild(m); scroll();
+  }
+
+  function newBubble(){
+    const bubble = el('div','msg bot');
+    const tools = el('div','tools');
+    const textBox = el('div','text','');
+    const foot = el('div','foot');
+    const info = el('button','info','i');
+    info.type = 'button'; info.title = 'تفاصيل الرد'; info.setAttribute('aria-label','تفاصيل الرد');
+    const meta = el('div','meta','');
+    foot.appendChild(info);
+    bubble.appendChild(tools); bubble.appendChild(textBox); bubble.appendChild(meta); bubble.appendChild(foot);
+    info.addEventListener('click', () => meta.classList.toggle('show'));
+    return {bubble, tools, textBox, meta};
+  }
+
+  function createTool(container, name){
+    const box = el('div','tool');
+    box.dataset.open = 'false';
+    const head = el('button','tool-head');
+    head.type = 'button';
+    const tname = el('span','tname', label(name));
+    const tval = el('span','tval','');
+    const tcount = el('span','tcount','');
+    tcount.style.display = 'none';
+    const chev = el('span','chev','▾');
+    head.append(tname, tval, tcount, chev);
+    const body = el('div','tool-body');
+    box.append(head, body);
+    head.addEventListener('click', () => {
+      box.dataset.open = box.dataset.open === 'true' ? 'false' : 'true';
+    });
+    container.appendChild(box);
+    return {box, tval, tcount, body, name, count: 0};
+  }
+
+  function addCall(tool, args){
+    const call = el('div','call');
+    const l1 = el('div','tline');
+    const c1 = el('code',''); c1.textContent = tool.name;
+    l1.append(el('span','k','الأداة'), c1);
+    const l2 = el('div','tline');
+    const c2 = el('code',''); c2.textContent = JSON.stringify(args || {});
+    l2.append(el('span','k','المعاملات'), c2);
+    const l3 = el('div','tline');
+    const c3 = el('code','res','…');
+    l3.append(el('span','k','النتيجة'), c3);
+    call.append(l1, l2, l3);
+    tool.body.appendChild(call);
+    return c3;
+  }
+
+  function setMeta(meta, data){
+    meta.textContent = [
+      data.steps ? 'steps=' + data.steps : '',
+      data.tools ? 'tools=' + data.tools : '',
+      data.seconds ? data.seconds + 's' : '',
+      data.model || ''
+    ].filter(Boolean).join('  ·  ');
+  }
+
+  function showError(bubble, message){
+    bubble.appendChild(el('div','err', message));
+    scroll();
+  }
+
+  async function ask(text){
+    addUser(text);
+    const {bubble, tools, textBox, meta} = newBubble();
+    const thinking = el('div','thinking');
+    thinking.appendChild(el('span','', 'الوكيل بيفكر'));
+    const dots = el('span','dots'); dots.innerHTML = '<span></span><span></span><span></span>';
+    thinking.appendChild(dots);
+    thread.appendChild(thinking); scroll();
+
+    sendBtn.disabled = true; input.disabled = true;
+    let toolCount = 0;
+    let current = null;      // the tool card consecutive calls collapse into
+    let resultSlot = null;   // the code element waiting for the last result
+
+    const handle = ev => {
+      if(!bubble.parentNode){ thinking.remove(); thread.appendChild(bubble); }
+      if(ev.type === 'tool'){
+        toolCount++;
+        if(current && current.name === ev.name){
+          current.count++;
+          current.tcount.textContent = '×' + current.count;
+          current.tcount.style.display = '';
+        } else {
+          current = createTool(tools, ev.name);
+          current.count = 1;
+          current.tval.textContent = shortValue(ev.name, ev.arguments);
+        }
+        resultSlot = addCall(current, ev.arguments);
+        scroll();
+      }
+      else if(ev.type === 'tool_result'){
+        if(resultSlot){
+          const out = String(ev.result == null ? '' : ev.result).trim();
+          resultSlot.textContent = out || '—';
+          resultSlot = null;
+        }
+      }
+      else if(ev.type === 'answer'){
+        textBox.textContent = ev.answer || '(مفيش رد)';
+        setMeta(meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
+        scroll();
+      }
+      else if(ev.type === 'error'){ showError(bubble, ev.error || 'خطأ غير معروف.'); }
+    };
+
+    try{
+      const res = await fetch('/api/chat', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({code, message:text, session, stream:true})
+      });
+
+      if(!res.ok){
+        thinking.remove();
+        if(res.status === 401){ sessionStorage.removeItem('agent_code'); code=''; lock.style.display='grid'; }
+        thread.appendChild(bubble);
+        const data = await res.json().catch(()=>({error:'رد غير مفهوم من السيرفر.'}));
+        showError(bubble, data.error || ('خطأ ' + res.status));
+        return;
+      }
+
+      const type = res.headers.get('content-type') || '';
+
+      if(type.indexOf('text/event-stream') !== -1 && res.body && res.body.getReader){
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while(true){
+          const chunk = await reader.read();
+          if(chunk.done) break;
+          buffer += decoder.decode(chunk.value, {stream:true});
+          let cut;
+          while((cut = buffer.indexOf('\n\n')) >= 0){
+            const raw = buffer.slice(0, cut).trim();
+            buffer = buffer.slice(cut + 2);
+            if(raw.indexOf('data:') !== 0) continue;
+            try{ handle(JSON.parse(raw.slice(5).trim())); }catch(e){}
+          }
+        }
+        if(!bubble.parentNode){ thinking.remove(); thread.appendChild(bubble); }
+        return;
+      }
+
+      const data = await res.json();
+      thinking.remove();
+      thread.appendChild(bubble);
+      for(const call of (data.tools || [])){
+        handle({type:'tool', name: call.name, arguments: call.arguments});
+        handle({type:'tool_result', result: call.result});
+        await wait(260);
+      }
+      handle({type:'answer', answer: data.answer, steps: data.steps, seconds: data.seconds, model: data.model});
+    }catch(err){
+      thinking.remove();
+      if(!bubble.parentNode) thread.appendChild(bubble);
+      showError(bubble, 'مش عارف أوصل للسيرفر: ' + err.message);
+    }finally{
+      sendBtn.disabled = false; input.disabled = false; input.focus();
+    }
+  }
+
+  lockForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const value = codeInput.value.trim();
+    if(!value) return;
+    code = value;
+    sessionStorage.setItem('agent_code', code);
+    lock.style.display = 'none';
+    input.focus();
+  });
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if(!text) return;
+    input.value = '';
+    ask(text);
+  });
+
+  document.querySelectorAll('.suggest button').forEach(b => {
+    b.addEventListener('click', () => ask(b.dataset.q));
+  });
+})();
+</script>
+</body>
+</html>
