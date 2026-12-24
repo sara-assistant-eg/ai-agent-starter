@@ -290,6 +290,7 @@
   function speakAnswer(text, btn, note){
     const clean = speakable(text);
     if(!clean){ return; }
+    window.__ttsLast = { text: clean, lang: null, voice: null };  // what would be spoken
     if(!canSpeak){ note.textContent = 'المتصفح ده مش بيدعم الصوت.'; return; }
     const voice = arabicVoice();
     if(!voice){
@@ -306,7 +307,7 @@
       if(speakingBtn === btn) speakingBtn = null;
     };
     note.textContent = '';
-    window.__ttsLast = { text: clean, lang: utterance.lang, voice: voice.name };  // for verification
+    window.__ttsLast = { text: clean, lang: utterance.lang, voice: voice.name };
     speakingBtn = btn;
     btn.dataset.on = 'true';
     btn.textContent = '⏹';
