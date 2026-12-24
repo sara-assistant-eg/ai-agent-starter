@@ -28,7 +28,30 @@ cd ai-agent-starter
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate      # على ويندوز: .venv\Scripts\activate
+```
+
+فعّل البيئة حسب نظامك:
+
+**Windows PowerShell:**
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+لو سياسة التنفيذ منعت التفعيل، شغّل الأمر ده مرة واحدة في نفس النافذة:
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+الأمر ده بيأثر على الجلسة الحالية بس، ومش بيغيّر إعدادات الجهاز.
+
+**Windows CMD:**
+```bat
+.venv\Scripts\activate.bat
+```
+**macOS/Linux:**
+```bash
+source .venv/bin/activate
+```
+
+```bash
 pip install -r requirements.txt
 ```
 
@@ -58,6 +81,9 @@ pip install -r requirements.txt
 ### ٤) حط المفتاح وشغّل
 
 ```bash
+# Windows (PowerShell or CMD)
+copy .env.example .env
+# macOS/Linux
 cp .env.example .env
 # افتح .env وحط المفتاح جنب الاسم الصح، مثلاً:
 #   LLM_PROVIDER=groq
