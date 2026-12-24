@@ -9,7 +9,7 @@ import ipaddress
 import requests
 
 from agent_starter import tools as tools_mod
-from agent_starter.tools import blocked_url_reason, fetch_url, html_to_text
+from agent_starter.tools import blocked_url_reason, fetch_url, html_to_text, is_search_url
 
 
 class FakeResponse:
@@ -194,3 +194,48 @@ def test_fetch_drops_navigation_when_there_is_no_main(monkeypatch):
 
     assert "Body text that matters here." in out
     assert "Menu Home Contact" not in out
+
+
+def test_search_engine_urls_are_refused(monkeypatch):
+    public_dns(monkeypatch)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeResponse(body=b"<html>x</html>"))
+
+    out = fetch_url("https://www.google.com/search?q=mostafa+naeam")
+
+    assert out.startswith("ERROR:")
+    assert "search-engine URL" in out
+    assert is_search_url("https://www.google.com/search?q=x")
+    assert not is_search_url("https://www.google.com/maps")
+
+
+def test_blocked_page_is_reported_as_blocked(monkeypatch):
+    public_dns(monkeypatch)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeResponse(status_code=403))
+
+    out = fetch_url("https://example.com/private")
+
+    assert "refused the request" in out
+    assert "403" in out
+
+
+def test_almost_empty_page_is_a_failure(monkeypatch):
+    public_dns(monkeypatch)
+    monkeypatch.setattr(
+        requests, "get", lambda *a, **k: FakeResponse(body=b"<html><body><nav>menu</nav></body></html>")
+    )
+
+    out = fetch_url("https://example.com/empty")
+
+    assert out.startswith("ERROR:")
+    assert "no readable text" in out
+
+
+def test_bot_check_page_is_reported_as_a_block(monkeypatch):
+    public_dns(monkeypatch)
+    page = b"<html><body><h1>Just a moment...</h1><p>Checking your browser before accessing.</p></body></html>"
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeResponse(body=page))
+
+    out = fetch_url("https://example.com/challenge")
+
+    assert out.startswith("ERROR:")
+    assert "bot check or a block page" in out

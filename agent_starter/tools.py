@@ -305,7 +305,6 @@ def page_image(url: str) -> str:
         return "ERROR: give me a URL to look at."
     if "://" not in current:
         current = "https://" + current
-
     headers = {"User-Agent": FETCH_USER_AGENT, "Accept": "text/html,*/*;q=0.8"}
     html = ""
     final_url = current
@@ -376,6 +375,49 @@ def page_image(url: str) -> str:
     return f"IMAGE: {absolute}"
 
 
+SEARCH_HOSTS = (
+    "google.com",
+    "www.google.com",
+    "bing.com",
+    "www.bing.com",
+    "duckduckgo.com",
+    "html.duckduckgo.com",
+    "search.yahoo.com",
+    "yandex.com",
+)
+
+
+BLOCK_MARKERS = (
+    "just a moment",
+    "checking your browser",
+    "attention required",
+    "enable javascript",
+    "verify you are human",
+    "access denied",
+    "403 forbidden",
+    "are you a robot",
+    "unusual traffic",
+    "captcha",
+)
+
+
+def _looks_blocked(text: str) -> bool:
+    """A short page that is really a bot check, not content."""
+    lowered = text.lower()
+    if len(lowered) > 600:
+        return False
+    return any(marker in lowered for marker in BLOCK_MARKERS)
+
+
+def is_search_url(url: str) -> bool:
+    """True for a search-engine results URL: there is no search tool behind it."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if host not in SEARCH_HOSTS:
+        return False
+    return bool(parts.query) or "/search" in (parts.path or "")
+
+
 def fetch_url(url: str, max_chars: int = 4000) -> str:
     """Fetch a public page and return its readable text plus the final URL.
 
@@ -389,6 +431,11 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
         return "ERROR: give me a URL to fetch."
     if "://" not in current:
         current = "https://" + current
+    if is_search_url(current):
+        return (
+            f"ERROR: {current} is a search-engine URL. I have no search tool, so this is not a "
+            "search: fetch a real page (a company site, a wikipedia article) or say what I could not find."
+        )
 
     headers = {
         "User-Agent": FETCH_USER_AGENT,
@@ -429,6 +476,13 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
         if status in {301, 302, 303, 307, 308} and location:
             current = urljoin(current, location)
             continue
+        if status in {401, 403, 429}:
+            return (
+                f"ERROR: {current} refused the request (HTTP {status}). The site is blocking "
+                "automated access, so I could not read it."
+            )
+        if status == 404:
+            return f"ERROR: {current} does not exist (HTTP 404)."
         if status != 200:
             return f"ERROR: {current} returned HTTP {status}."
 
@@ -437,8 +491,13 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
             text = html_to_text(text)
         else:
             text = " ".join(text.split())
-        if not text:
+        if not text.strip():
             return f"ERROR: {current} returned no readable text."
+        if _looks_blocked(text):
+            return (
+                f"ERROR: {current} came back as a bot check or a block page, so there was nothing "
+                "to read. I could not get the page."
+            )
 
         trimmed = text[:max_chars]
         suffix = "\n… [truncated]" if len(text) > max_chars else ""

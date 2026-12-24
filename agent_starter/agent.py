@@ -80,13 +80,13 @@ class Agent:
         if self.memory is not None:
             self.memory.add(session_id, message)
 
-    def _call_model(self, messages: list[dict[str, Any]], **extra: Any) -> Any:
+    def _call_model(self, messages: list[dict[str, Any]], no_tools: bool = False, **extra: Any) -> Any:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
         }
-        schemas = self.tools.schemas()
+        schemas = [] if no_tools else self.tools.schemas()
         if schemas:
             kwargs["tools"] = schemas
             kwargs["tool_choice"] = "auto"
@@ -152,6 +152,27 @@ class Agent:
 
                 if not tool_calls:
                     final = self.guardrails.check_output(choice.content or "")
+                    if not final.strip():
+                        # An empty turn must not reach the user: ask once, without tools.
+                        nudge = messages + [
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Your last reply was empty. Answer the question now in one "
+                                    "short line, using only what you already have."
+                                ),
+                            }
+                        ]
+                        try:
+                            retry = self._call_model(nudge, no_tools=True)
+                            final = self.guardrails.check_output(retry.choices[0].message.content or "")
+                        except AgentError:
+                            final = ""
+                        if not final.strip():
+                            result.text = ""
+                            result.stopped_reason = "empty"
+                            result.usage = usage
+                            return result
                     messages.append({"role": "assistant", "content": final})
                     self._remember(session, {"role": "assistant", "content": final})
                     result.text = final

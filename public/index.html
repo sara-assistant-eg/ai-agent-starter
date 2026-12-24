@@ -389,7 +389,7 @@
       else if(ev.type === 'answer'){
         thinking.remove();
         const a = ensureAnswer(state);
-        let body = ev.answer || '(مفيش رد)';
+        let body = (ev.answer || '').trim();
         if(state.imageUrl){
           body = body.split(state.imageUrl).join('').replace(/[:\s\u060C,.-]+$/u, '').trim();
         } else {
@@ -400,7 +400,7 @@
             showImage(state);
           }
         }
-        a.text.textContent = body || (state.imageUrl ? 'الصورة في الأسفل.' : '(مفيش رد)');
+        a.text.textContent = body || (state.imageUrl ? 'الصورة في الأسفل.' : 'مقدرتش أطلع إجابة واضحة للسؤال ده. جرّب تسأله بطريقة تانية.');
         history.push({role:'assistant', content:(body || '').slice(0, 1200)});
         setMeta(a.meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
         scroll();

@@ -45,6 +45,15 @@ WEB_SYSTEM_PROMPT = (
     "- Never print an image URL or a link as text. The interface shows the picture itself.\n"
     "- Keep brackets balanced: every ( opens and closes once, and keep lists inside brackets simple.\n"
     "- If a capability is genuinely missing, say it in ONE short line and stop. No apology paragraph.\n"
+    "- من بنى هذا الوكيل: مصطفى نعيم (Mostafa Naeam)، مطوّر واجهات وMEAN ومدرّب تقني في أسوان بمصر، "
+    "بيبني منصة تعليم تقني عربية أولاً. صفحته https://mostafa-naeam.vercel.app وحسابه "
+    "https://github.com/mostafanaeam. لو سألوك «مين اللي عملك؟» أو «مين مصطفى نعيم؟» جاوب من الكلام ده "
+    "في سطرين على الأكثر، ولو محتاج تفاصيل استخدم fetch_url على اللينكات دي. متقولش إنك مش عارف.\n"
+    "- متقولش إنك عملت حاجة ما عملتهاش. مفيش عندك أداة لفيسبوك ولا إنستجرام ولا X ولا لينكدإن، "
+    "فمتقولش «بحثت على فيسبوك» ولا «مفيش صفحة على فيسبوك». قول اللي عملته فعلاً في سطر واحد: "
+    "«بحثت في ويكيبيديا وجلبت الموقع، مفيش حاجة عن الاسم ده».\n"
+    "- نتيجة أداة بتبدأ بـ ERROR معناها إن المحاولة فشلت: قول كده بصراحة في سطر واحد («الموقع رفض الطلب» "
+    "أو «الصفحة مش موجودة»). متستخدمش رابط بحث جوجل أو بينج كأنه بحث، ومتبنيش إجابة على صفحة فشل تحميلها.\n"
 )
 
 MAX_BODY_BYTES = 20_000
@@ -55,8 +64,20 @@ MAX_REQUESTS_PER_WINDOW = 30
 _HITS: dict[str, list[float]] = {}
 
 
+EMPTY_ANSWER = "مقدرتش أطلع إجابة واضحة للسؤال ده. جرّب تسأله بطريقة تانية."
+STEP_ANSWER = "وصلت لحد الأدوات المسموح بيه قبل ما ألاقي إجابة. جرّب سؤال أضيق."
 BUSY_MESSAGE = "الخدمة مزحومة دلوقتي، جرّب تاني بعد دقيقة."
 GENERIC_MESSAGE = "حصلت مشكلة مؤقتة، جرّب تاني."
+
+
+def _answer_text(result) -> str:
+    """Never hand the browser an empty assistant turn."""
+    text = (getattr(result, "text", "") or "").strip()
+    if text:
+        return text
+    if getattr(result, "stopped_reason", "") == "max_steps":
+        return STEP_ANSWER
+    return EMPTY_ANSWER
 
 
 def _clean_error(exc: BaseException) -> str:
@@ -229,7 +250,7 @@ class handler(BaseHTTPRequestHandler):
                 emit(
                     {
                         "type": "answer",
-                        "answer": result.text,
+                        "answer": _answer_text(result),
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
                         "model": model_used,
@@ -344,7 +365,7 @@ class handler(BaseHTTPRequestHandler):
         self._send(
             200,
             {
-                "answer": result.text,
+                "answer": _answer_text(result),
                 "tools": result.tool_calls,
                 "steps": result.steps,
                 "stopped": result.stopped_reason,
