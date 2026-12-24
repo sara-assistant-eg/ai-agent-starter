@@ -164,3 +164,33 @@ def test_fetch_truncates_long_pages(monkeypatch):
 
 def test_html_to_text_keeps_arabic():
     assert html_to_text("<div><p>شركة إيبتك</p></div>").strip() == "شركة إيبتك"
+
+
+def test_fetch_skips_navigation_and_prefers_main(monkeypatch):
+    public_dns(monkeypatch)
+    page = (
+        b"<html><body>"
+        b"<nav>Home Services About Contact</nav>"
+        b"<main><h1>Eybtech</h1><p>We build embedded software for factories and hospitals "
+        b"across Egypt and the Gulf region.</p></main>"
+        b"<footer>Copyright 2026</footer>"
+        b"</body></html>"
+    )
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeResponse(body=page))
+
+    out = fetch_url("https://eybtech.com")
+
+    assert out.startswith("Eybtech")
+    assert "Home Services About" not in out
+    assert "Copyright" not in out
+
+
+def test_fetch_drops_navigation_when_there_is_no_main(monkeypatch):
+    public_dns(monkeypatch)
+    page = b"<html><body><nav>Menu Home Contact</nav><div><p>Body text that matters here.</p></div></body></html>"
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeResponse(body=page))
+
+    out = fetch_url("https://example.com")
+
+    assert "Body text that matters here." in out
+    assert "Menu Home Contact" not in out

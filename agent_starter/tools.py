@@ -192,36 +192,62 @@ def blocked_url_reason(url: str) -> str | None:
 
 
 class _TextOnly(HTMLParser):
-    """Collect the visible text of a page and drop markup, scripts and styles."""
+    """Collect the visible text of a page and drop markup, menus and boilerplate.
 
-    SKIP = {"script", "style", "noscript", "template", "svg", "head"}
+    Navigation, headers, footers, forms and scripts are skipped outright, and
+    when the page has a <main> or <article> block that block wins, so a fetch
+    opens on the content instead of the site's menu.
+    """
+
+    SKIP = {
+        "script", "style", "noscript", "template", "svg", "head", "nav", "header",
+        "footer", "aside", "form", "button", "select", "label", "iframe", "menu",
+    }
     BREAK = {
         "p", "div", "br", "li", "tr", "td", "h1", "h2", "h3", "h4", "h5", "h6",
         "section", "article", "header", "footer", "table", "ul", "ol",
     }
+    MAIN = {"main", "article"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.main_parts: list[str] = []
         self._skip = 0
+        self._main = 0
+        self._main_seen = False
+
+    def _push(self, text: str) -> None:
+        self.parts.append(text)
+        if self._main:
+            self.main_parts.append(text)
 
     def handle_starttag(self, tag, attrs):
         if tag in self.SKIP:
             self._skip += 1
+        elif tag in self.MAIN and not self._main_seen:
+            self._main_seen = True
+            self._main = 1
         elif tag in self.BREAK:
-            self.parts.append(" ")
+            self._push(" ")
 
     def handle_endtag(self, tag):
         if tag in self.SKIP and self._skip:
             self._skip -= 1
+        elif tag in self.MAIN and self._main:
+            self._main = 0
         elif tag in self.BREAK:
-            self.parts.append(" ")
+            self._push(" ")
 
     def handle_data(self, data):
-        if not self._skip:
-            self.parts.append(data)
+        if self._skip:
+            return
+        self._push(data)
 
     def text(self) -> str:
+        main = " ".join("".join(self.main_parts).split())
+        if len(main) >= 80:
+            return main
         return " ".join("".join(self.parts).split())
 
 

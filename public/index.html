@@ -45,9 +45,13 @@
   .bot{align-self:flex-end;background:var(--card);border:1px solid var(--line);
        border-radius:16px 16px 16px 4px;padding:11px 13px;width:100%;min-width:0}
   .bot .text{white-space:pre-wrap;overflow-wrap:anywhere}
+  .turn{align-self:flex-end;display:flex;flex-direction:column;gap:8px;width:100%;max-width:94%;min-width:0}
+  .answer{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 16px 4px;
+          padding:11px 13px;width:100%;min-width:0;animation:pop .22s ease}
+  .answer .text{white-space:pre-wrap;overflow-wrap:anywhere}
 
   /* --- tool strip --------------------------------------------------- */
-  .tools{display:flex;flex-direction:column;gap:7px;margin-bottom:9px;min-width:0}
+  .tools{display:flex;flex-direction:column;gap:7px;min-width:0}
   .tool{
     border:1px solid rgba(34,195,174,.32);background:rgba(34,195,174,.07);
     border-radius:11px;overflow:hidden;width:100%;min-width:0;
@@ -81,6 +85,13 @@
     font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#cfe9f2;
     white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
   }
+  .res-wrap{position:relative;flex:1 1 auto;min-width:0}
+  .res-wrap code{display:block;max-height:120px;overflow-y:auto;padding-bottom:10px;scrollbar-width:thin}
+  .res-wrap::after{
+    content:"";position:absolute;inset-inline:0;bottom:0;height:26px;pointer-events:none;
+    background:linear-gradient(180deg,rgba(11,33,56,0),#0b2138);
+    opacity:1;
+  }
   .tline code.res{color:#8ff0e2;unicode-bidi:plaintext;text-align:start}
 
   /* --- meta behind the info icon ------------------------------------ */
@@ -90,7 +101,7 @@
     background:transparent;border:1px solid rgba(147,180,198,.35);color:var(--muted);
     font-size:11px;font-weight:400;cursor:pointer;
   }
-  .bot .foot{display:flex;justify-content:flex-start;margin-top:8px}
+  .bot .foot, .answer .foot{display:flex;justify-content:flex-start;margin-top:8px}
   .meta{display:none;margin-top:6px;font-size:11px;color:var(--muted);
         font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:isolate;text-align:left;
         overflow-wrap:anywhere}
@@ -235,18 +246,30 @@
     const m = el('div','msg me'); m.appendChild(el('div','text',text)); thread.appendChild(m); scroll();
   }
 
-  function newBubble(){
-    const bubble = el('div','msg bot');
+  /* one assistant turn = a tool strip, then the answer as its own bubble */
+  function newTurn(){
+    const turn = el('div','turn');
     const tools = el('div','tools');
-    const textBox = el('div','text','');
+    tools.style.display = 'none';
+    turn.appendChild(tools);
+    thread.appendChild(turn);
+    return {turn, tools, answer: null};
+  }
+
+  function ensureAnswer(state){
+    if(state.answer) return state.answer;
+    const box = el('div','answer');
+    const text = el('div','text','');
+    const meta = el('div','meta','');
     const foot = el('div','foot');
     const info = el('button','info','i');
     info.type = 'button'; info.title = 'تفاصيل الرد'; info.setAttribute('aria-label','تفاصيل الرد');
-    const meta = el('div','meta','');
     foot.appendChild(info);
-    bubble.appendChild(tools); bubble.appendChild(textBox); bubble.appendChild(meta); bubble.appendChild(foot);
+    box.append(text, meta, foot);
     info.addEventListener('click', () => meta.classList.toggle('show'));
-    return {bubble, tools, textBox, meta};
+    state.turn.appendChild(box);
+    state.answer = {box, text, meta};
+    return state.answer;
   }
 
   function createTool(container, name){
@@ -278,8 +301,10 @@
     const c2 = el('code',''); c2.textContent = JSON.stringify(args || {});
     l2.append(el('span','k','المعاملات'), c2);
     const l3 = el('div','tline');
+    const wrap = el('div','res-wrap');
     const c3 = el('code','res','…');
-    l3.append(el('span','k','النتيجة'), c3);
+    wrap.appendChild(c3);
+    l3.append(el('span','k','النتيجة'), wrap);
     call.append(l1, l2, l3);
     tool.body.appendChild(call);
     return c3;
@@ -294,14 +319,9 @@
     ].filter(Boolean).join('  ·  ');
   }
 
-  function showError(bubble, message){
-    bubble.appendChild(el('div','err', message));
-    scroll();
-  }
-
   async function ask(text){
     addUser(text);
-    const {bubble, tools, textBox, meta} = newBubble();
+    const state = newTurn();
     const thinking = el('div','thinking');
     thinking.appendChild(el('span','', 'الوكيل بيفكر'));
     const dots = el('span','dots'); dots.innerHTML = '<span></span><span></span><span></span>';
@@ -310,19 +330,20 @@
 
     sendBtn.disabled = true; input.disabled = true;
     let toolCount = 0;
-    let current = null;      // the tool card consecutive calls collapse into
-    let resultSlot = null;   // the code element waiting for the last result
+    let current = null;
+    let resultSlot = null;
 
     const handle = ev => {
-      if(!bubble.parentNode){ thinking.remove(); thread.appendChild(bubble); }
       if(ev.type === 'tool'){
+        thinking.remove();
         toolCount++;
+        state.tools.style.display = '';
         if(current && current.name === ev.name){
           current.count++;
           current.tcount.textContent = '×' + current.count;
           current.tcount.style.display = '';
         } else {
-          current = createTool(tools, ev.name);
+          current = createTool(state.tools, ev.name);
           current.count = 1;
           current.tval.textContent = shortValue(ev.name, ev.arguments);
         }
@@ -337,11 +358,18 @@
         }
       }
       else if(ev.type === 'answer'){
-        textBox.textContent = ev.answer || '(مفيش رد)';
-        setMeta(meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
+        thinking.remove();
+        const a = ensureAnswer(state);
+        a.text.textContent = ev.answer || '(مفيش رد)';
+        setMeta(a.meta, {steps: ev.steps, tools: toolCount, seconds: ev.seconds, model: ev.model});
         scroll();
       }
-      else if(ev.type === 'error'){ showError(bubble, ev.error || 'خطأ غير معروف.'); }
+      else if(ev.type === 'error'){
+        thinking.remove();
+        const a = ensureAnswer(state);
+        a.box.appendChild(el('div','err', ev.error || 'خطأ غير معروف.'));
+        scroll();
+      }
     };
 
     try{
@@ -353,9 +381,10 @@
       if(!res.ok){
         thinking.remove();
         if(res.status === 401){ sessionStorage.removeItem('agent_code'); code=''; lock.style.display='grid'; }
-        thread.appendChild(bubble);
         const data = await res.json().catch(()=>({error:'رد غير مفهوم من السيرفر.'}));
-        showError(bubble, data.error || ('خطأ ' + res.status));
+        const a = ensureAnswer(state);
+        a.box.appendChild(el('div','err', data.error || ('خطأ ' + res.status)));
+        scroll();
         return;
       }
 
@@ -377,13 +406,12 @@
             try{ handle(JSON.parse(raw.slice(5).trim())); }catch(e){}
           }
         }
-        if(!bubble.parentNode){ thinking.remove(); thread.appendChild(bubble); }
+        thinking.remove();
         return;
       }
 
       const data = await res.json();
       thinking.remove();
-      thread.appendChild(bubble);
       for(const call of (data.tools || [])){
         handle({type:'tool', name: call.name, arguments: call.arguments});
         handle({type:'tool_result', result: call.result});
@@ -392,8 +420,9 @@
       handle({type:'answer', answer: data.answer, steps: data.steps, seconds: data.seconds, model: data.model});
     }catch(err){
       thinking.remove();
-      if(!bubble.parentNode) thread.appendChild(bubble);
-      showError(bubble, 'مش عارف أوصل للسيرفر: ' + err.message);
+      const a = ensureAnswer(state);
+      a.box.appendChild(el('div','err', 'مش عارف أوصل للسيرفر: ' + err.message));
+      scroll();
     }finally{
       sendBtn.disabled = false; input.disabled = false; input.focus();
     }

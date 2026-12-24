@@ -31,7 +31,7 @@ if ROOT not in sys.path:
 WEB_SYSTEM_PROMPT = (
     DEFAULT_SYSTEM_PROMPT
     + "\nExtra rules for this web chat:\n"
-    "- Reply in 1-3 short lines. No preamble, no repeating the question.\n"
+    "- Keep every answer under 240 characters. When the user asks for a specific number of lines (\"سطرين\", \"in two lines\") use exactly that many short lines and nothing else. Hard length limit: 3 short lines maximum, and when the user asks for a specific number of lines (\"سطرين\", \"in two lines\") give exactly that many and nothing more. No preamble, no repeating the question.\n"
     "- When the question is about a company, a product, a person or anything that has a website, "
     "call fetch_url on the most likely page (or wikipedia_summary) and answer from what the page says. "
     "Never guess and never answer from memory alone.\n"
@@ -46,6 +46,21 @@ WINDOW_SECONDS = 600
 MAX_REQUESTS_PER_WINDOW = 30
 
 _HITS: dict[str, list[float]] = {}
+
+
+BUSY_MESSAGE = "الخدمة مزحومة دلوقتي، جرّب تاني بعد دقيقة."
+GENERIC_MESSAGE = "حصلت مشكلة مؤقتة، جرّب تاني."
+
+
+def _clean_error(exc: BaseException) -> str:
+    """One short Arabic line for the user; the provider's own text stays in the log."""
+    text = str(exc).lower()
+    busy = ("429", "rate limit", "rate_limit", "quota", "too many requests", "over capacity")
+    return BUSY_MESSAGE if any(marker in text for marker in busy) else GENERIC_MESSAGE
+
+
+def _log_error(where: str, exc: BaseException) -> None:
+    print(f"[chat] {where}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 def _access_code() -> str:
@@ -97,6 +112,46 @@ class StreamingTools:
         return output
 
 
+
+def _make_agent(settings, tools=None):
+    from agent_starter.agent import build_agent
+    from agent_starter.memory import SQLiteMemory
+
+    agent = build_agent(settings, tools=tools, memory=SQLiteMemory(settings.memory_path))
+    agent.system_prompt = WEB_SYSTEM_PROMPT
+    return agent
+
+
+def _model_chain(settings) -> list[str]:
+    """The configured model first, then every MODEL_FALLBACK entry (comma separated)."""
+    chain = [settings.model]
+    for name in (os.environ.get("MODEL_FALLBACK") or "").split(","):
+        name = name.strip()
+        if name and name not in chain:
+            chain.append(name)
+    return chain
+
+
+def _run_agent(settings, message: str, session: str, tools=None):
+    """Run the agent, moving to the next model when one refuses (daily cap, outage).
+
+    Groq's free tier caps requests per model per day, so the second model is
+    what keeps the demo alive when the first one hits its cap. Each failure is
+    logged for us; the visitor only ever sees one short Arabic line.
+    """
+    from agent_starter.agent import AgentError
+
+    last: BaseException | None = None
+    for name in _model_chain(settings):
+        settings.model = name
+        try:
+            return _make_agent(settings, tools).run(message, session_id=session), name
+        except AgentError as exc:
+            last = exc
+            _log_error(f"model {name}", exc)
+    raise last if last is not None else AgentError("no model configured")
+
+
 class handler(BaseHTTPRequestHandler):
     server_version = "agent-starter/0.1"
 
@@ -137,34 +192,34 @@ class handler(BaseHTTPRequestHandler):
 
         def work() -> None:
             try:
-                from agent_starter.agent import AgentError, build_agent
+                from agent_starter.agent import AgentError
                 from agent_starter.config import ConfigError, Settings
-                from agent_starter.memory import SQLiteMemory
                 from agent_starter.tools import default_registry
 
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(), emit)
-                agent = build_agent(settings, tools=registry, memory=SQLiteMemory(settings.memory_path))
-                agent.system_prompt = WEB_SYSTEM_PROMPT
-                result = agent.run(message, session_id=session)
+                result, model_used = _run_agent(settings, message, session, tools=registry)
                 emit(
                     {
                         "type": "answer",
                         "answer": result.text,
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
-                        "model": settings.model,
+                        "model": model_used,
                         "provider": settings.provider,
                         "seconds": round(time.time() - started, 2),
                     }
                 )
             except ConfigError as exc:
-                emit({"type": "error", "error": f"إعداد المزوّد ناقص: {exc}"})
+                _log_error("config", exc)
+                emit({"type": "error", "error": GENERIC_MESSAGE})
             except AgentError as exc:
-                emit({"type": "error", "error": f"المزوّد رفض الطلب: {exc}"})
+                _log_error("provider", exc)
+                emit({"type": "error", "error": _clean_error(exc)})
             except Exception as exc:  # noqa: BLE001
-                emit({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
+                _log_error("unexpected", exc)
+                emit({"type": "error", "error": GENERIC_MESSAGE})
             finally:
                 events.put(None)
 
@@ -230,11 +285,11 @@ class handler(BaseHTTPRequestHandler):
             message = message[:MAX_MESSAGE_CHARS]
 
         try:
-            from agent_starter.agent import AgentError, build_agent
+            from agent_starter.agent import AgentError
             from agent_starter.config import ConfigError, Settings
-            from agent_starter.memory import SQLiteMemory
         except Exception as exc:  # noqa: BLE001
-            self._send(500, {"error": f"مشكلة في تحميل كود الوكيل: {type(exc).__name__}: {exc}"})
+            _log_error("import", exc)
+            self._send(500, {"error": GENERIC_MESSAGE})
             return
 
         if data.get("stream"):
@@ -244,17 +299,18 @@ class handler(BaseHTTPRequestHandler):
         try:
             settings = Settings.from_env()
             settings.memory_path = _memory_path()
-            agent = build_agent(settings, memory=SQLiteMemory(settings.memory_path))
-            agent.system_prompt = WEB_SYSTEM_PROMPT
-            result = agent.run(message, session_id=session)
+            result, model_used = _run_agent(settings, message, session)
         except ConfigError as exc:
-            self._send(500, {"error": f"إعداد المزوّد ناقص على السيرفر: {exc}"})
+            _log_error("config", exc)
+            self._send(500, {"error": GENERIC_MESSAGE})
             return
         except AgentError as exc:
-            self._send(502, {"error": f"المزوّد رفض الطلب: {exc}"})
+            _log_error("provider", exc)
+            self._send(502, {"error": _clean_error(exc)})
             return
         except Exception as exc:  # noqa: BLE001
-            self._send(500, {"error": f"حصل خطأ: {type(exc).__name__}: {exc}"})
+            _log_error("unexpected", exc)
+            self._send(500, {"error": GENERIC_MESSAGE})
             return
 
         self._send(
@@ -265,7 +321,7 @@ class handler(BaseHTTPRequestHandler):
                 "steps": result.steps,
                 "stopped": result.stopped_reason,
                 "provider": settings.provider,
-                "model": settings.model,
+                "model": model_used,
                 "seconds": round(time.time() - started, 2),
             },
         )
