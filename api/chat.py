@@ -13,6 +13,7 @@ The provider key lives in an environment variable and never leaves the server.
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import queue
@@ -31,8 +32,12 @@ WEB_SYSTEM_PROMPT = (
     DEFAULT_SYSTEM_PROMPT
     + "\nExtra rules for this web chat:\n"
     "- Reply in 1-3 short lines. No preamble, no repeating the question.\n"
-    "- If you have no information, or a tool returns nothing useful, say it in one short line "
-    "(for example: «ماعنديش معلومة عن ده») and stop. No apology paragraph, no long alternatives.\n"
+    "- When the question is about a company, a product, a person or anything that has a website, "
+    "call fetch_url on the most likely page (or wikipedia_summary) and answer from what the page says. "
+    "Never guess and never answer from memory alone.\n"
+    "- If wikipedia_summary reports that no article was found, say exactly that: "
+    "«ويكيبيديا مافهاش صفحة عن …». Do not turn it into \"I have no information\".\n"
+    "- If a capability is genuinely missing, say it in ONE short line and stop. No apology paragraph.\n"
 )
 
 MAX_BODY_BYTES = 20_000
@@ -64,12 +69,9 @@ def _rate_ok(ip: str) -> bool:
 
 
 def _same(a: str, b: str) -> bool:
-    if not a or not b or len(a) != len(b):
+    if not a or not b:
         return False
-    diff = 0
-    for x, y in zip(a.encode(), b.encode()):
-        diff |= x ^ y
-    return diff == 0
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
 class StreamingTools:

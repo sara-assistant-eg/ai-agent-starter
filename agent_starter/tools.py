@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import ast
 import datetime as dt
+import ipaddress
 import operator
+import socket
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DATA_DIR = (Path(__file__).resolve().parent.parent / "data").resolve()
@@ -122,6 +125,183 @@ def safe_eval(expression: str) -> float:
         raise ValueError(f"not allowed in an expression: {type(node).__name__}")
 
     return walk(ast.parse(expression, mode="eval"))
+
+
+# ---------------------------------------------------------------- web fetch ---
+
+MAX_FETCH_BYTES = 1_000_000
+FETCH_TIMEOUT = 10
+MAX_REDIRECTS = 5
+FETCH_USER_AGENT = "ai-agent-starter/0.1 (+https://github.com/sara-assistant-eg/ai-agent-starter)"
+
+BLOCKED_NETWORKS = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "::/128",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+
+
+def blocked_url_reason(url: str) -> str | None:
+    """Why this URL must not be fetched, or None when it is safe to try.
+
+    The host name is resolved and every returned address is checked, so a name
+    that points at 127.0.0.1 or 10.0.0.5 is refused just like the bare IP.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"}:
+        return f"only http and https URLs are allowed, not {parts.scheme or 'that scheme'!r}"
+    host = parts.hostname or ""
+    if not host:
+        return "that URL has no host"
+    lowered = host.lower().rstrip(".")
+    if lowered == "localhost" or lowered.endswith(".localhost") or lowered.endswith(".internal"):
+        return f"{host} is a local host name"
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return "that URL has an invalid port"
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return f"could not resolve {host}"
+    for info in infos:
+        address = str(info[4][0]).split("%")[0]
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return f"{host} resolved to an address we cannot check ({address})"
+        for network in BLOCKED_NETWORKS:
+            if network.version == ip.version and ip in network:
+                return f"{host} resolves to {address}, a private or reserved address"
+    return None
+
+
+class _TextOnly(HTMLParser):
+    """Collect the visible text of a page and drop markup, scripts and styles."""
+
+    SKIP = {"script", "style", "noscript", "template", "svg", "head"}
+    BREAK = {
+        "p", "div", "br", "li", "tr", "td", "h1", "h2", "h3", "h4", "h5", "h6",
+        "section", "article", "header", "footer", "table", "ul", "ol",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag in self.BREAK:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        elif tag in self.BREAK:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        return " ".join("".join(self.parts).split())
+
+
+def html_to_text(html: str) -> str:
+    """Turn a page's HTML into one collapsed block of readable text."""
+    parser = _TextOnly()
+    parser.feed(html)
+    parser.close()
+    return parser.text()
+
+
+def fetch_url(url: str, max_chars: int = 4000) -> str:
+    """Fetch a public page and return its readable text plus the final URL.
+
+    Every hop is checked before it is requested, so a redirect cannot walk the
+    agent into a private network. Failures come back as a short ERROR string.
+    """
+    import requests
+
+    current = (url or "").strip()
+    if not current:
+        return "ERROR: give me a URL to fetch."
+    if "://" not in current:
+        current = "https://" + current
+
+    headers = {
+        "User-Agent": FETCH_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
+    }
+
+    for _hop in range(MAX_REDIRECTS + 1):
+        reason = blocked_url_reason(current)
+        if reason:
+            return f"ERROR: refusing to fetch {current}: {reason}."
+
+        try:
+            response = requests.get(
+                current,
+                headers=headers,
+                timeout=FETCH_TIMEOUT,
+                allow_redirects=False,
+                stream=True,
+            )
+        except requests.Timeout:
+            return f"ERROR: {current} did not answer within {FETCH_TIMEOUT} seconds."
+        except requests.RequestException as exc:
+            return f"ERROR: could not fetch {current} ({type(exc).__name__})."
+
+        try:
+            status = response.status_code
+            location = response.headers.get("location") or ""
+            content_type = response.headers.get("content-type") or ""
+            body = bytearray()
+            if status == 200:
+                for chunk in response.iter_content(65536):
+                    body.extend(chunk)
+                    if len(body) >= MAX_FETCH_BYTES:
+                        break
+        finally:
+            response.close()
+
+        if status in {301, 302, 303, 307, 308} and location:
+            current = urljoin(current, location)
+            continue
+        if status != 200:
+            return f"ERROR: {current} returned HTTP {status}."
+
+        text = bytes(body[:MAX_FETCH_BYTES]).decode("utf-8", "replace")
+        if "html" in content_type.lower() or "<html" in text[:2000].lower():
+            text = html_to_text(text)
+        else:
+            text = " ".join(text.split())
+        if not text:
+            return f"ERROR: {current} returned no readable text."
+
+        trimmed = text[:max_chars]
+        suffix = "\n… [truncated]" if len(text) > max_chars else ""
+        return f"{trimmed}{suffix}\n\nFinal URL: {current}"
+
+    return "ERROR: too many redirects."
 
 
 def build_default_registry() -> ToolRegistry:
@@ -227,6 +407,24 @@ def build_default_registry() -> ToolRegistry:
             raise FileNotFoundError(path)
         text = target.read_text(encoding="utf-8", errors="replace")
         return text[:4000]
+
+    @registry.tool(
+        "fetch_url",
+        "Fetch a public web page over http/https and return its readable text. Use this whenever a "
+        "question is about a company, a product, a person or anything that has a website.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "the page to fetch, e.g. https://example.com/about",
+                }
+            },
+            "required": ["url"],
+        },
+    )
+    def fetch_url_tool(url: str) -> str:
+        return fetch_url(url)
 
     return registry
 
