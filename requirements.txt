@@ -1,0 +1,6 @@
+# The only required dependency: an OpenAI-compatible client.
+# Groq, Gemini, OpenRouter and Ollama all speak the same protocol.
+openai>=1.40,<3
+python-dotenv>=1.0
+pydantic>=2.6
+requests>=2.31
