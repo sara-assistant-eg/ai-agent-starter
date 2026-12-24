@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DATA_DIR = (Path(__file__).resolve().parent.parent / "data").resolve()
 
@@ -139,6 +139,15 @@ def build_default_registry() -> ToolRegistry:
     def get_current_time(timezone: str = "Africa/Cairo") -> str:
         try:
             tz = ZoneInfo(timezone)
+        except ZoneInfoNotFoundError:
+            try:
+                ZoneInfo("UTC")
+            except ZoneInfoNotFoundError:
+                return (
+                    "ERROR: timezone database is missing. Run `pip install tzdata` and retry; "
+                    "also check that the timezone name is valid."
+                )
+            return f"ERROR: unknown timezone {timezone!r}"
         except Exception:
             return f"ERROR: unknown timezone {timezone!r}"
         now = dt.datetime.now(tz)
