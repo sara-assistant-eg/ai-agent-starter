@@ -49,6 +49,8 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 على Windows، الـ CLI بيفرض UTF-8؛ لو العربي لسه ظاهر معكوس بصريًا فده قيد bidi في الـ console، استخدم Windows Terminal أو وجّه الإخراج لملف وافتحه في VS Code.
 
+لو أداة الوقت قالت إن قاعدة بيانات المناطق الزمنية ناقصة على Windows، شغّل `pip install tzdata`.
+
 **macOS/Linux:**
 ```bash
 source .venv/bin/activate
@@ -150,7 +152,7 @@ examples/
   02_custom_tool.py إزاي تضيف أداة بتقرا CSV
   03_multi_agent.py خبير جوه أداة (agents-as-tools)
   04_structured.py  مخرجات منظّمة جاهزة للاستخدام
-tests/            ٢٨ اختبار بيشتغلوا من غير أي مفتاح
+tests/            ٣١ اختبار بيشتغلوا من غير أي مفتاح
 docs/ARCHITECTURE.md
 data/expenses.csv   بيانات تجريبية
 ```
@@ -228,7 +230,7 @@ print(plan.days, plan.budget_usd)
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest      # ٢٨ اختبار، من غير مفتاح ومن غير نت
+python -m pytest      # ٣١ اختبار، من غير مفتاح ومن غير نت
 ruff check .
 ```
 

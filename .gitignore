@@ -12,6 +12,7 @@ venv/
 .ruff_cache/
 
 # local state
+out.txt
 agent_memory.sqlite3
 *.sqlite3
 .DS_Store

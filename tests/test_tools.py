@@ -1,3 +1,6 @@
+from zoneinfo import ZoneInfo as SystemZoneInfo
+from zoneinfo import ZoneInfoNotFoundError
+
 import pytest
 
 from agent_starter.tools import ToolRegistry, default_registry, safe_eval
@@ -21,6 +24,29 @@ def test_calculator_rejects_huge_exponent():
 def test_time_tool_returns_timezone():
     out = default_registry().run("get_current_time", {"timezone": "Africa/Cairo"})
     assert "Africa/Cairo" in out and out[:4].isdigit()
+
+
+def test_time_tool_reports_missing_timezone_database(monkeypatch):
+    def zoneinfo_without_database(_timezone):
+        raise ZoneInfoNotFoundError("zone database unavailable")
+
+    monkeypatch.setattr("agent_starter.tools.ZoneInfo", zoneinfo_without_database)
+    out = default_registry().run("get_current_time", {"timezone": "Africa/Cairo"})
+
+    assert "timezone database is missing" in out
+    assert "pip install tzdata" in out
+
+
+def test_time_tool_reports_unknown_zone_when_database_is_available(monkeypatch):
+    def zoneinfo_with_unknown_key(timezone):
+        if timezone == "Mars/Phobos":
+            raise ZoneInfoNotFoundError(timezone)
+        return SystemZoneInfo(timezone)
+
+    monkeypatch.setattr("agent_starter.tools.ZoneInfo", zoneinfo_with_unknown_key)
+    out = default_registry().run("get_current_time", {"timezone": "Mars/Phobos"})
+
+    assert out == "ERROR: unknown timezone 'Mars/Phobos'"
 
 
 def test_unknown_tool_returns_error_string():
