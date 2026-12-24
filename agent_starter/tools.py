@@ -492,7 +492,14 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
         else:
             text = " ".join(text.split())
         if not text.strip():
-            return f"ERROR: {current} returned no readable text."
+            raw_html = bytes(body[:MAX_FETCH_BYTES]).decode("utf-8", "replace")
+            match = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.S | re.I)
+            title = " ".join(match.group(1).split())[:120] if match else ""
+            suffix = f" Its HTML title is «{title}»." if title else ""
+            return (
+                f"ERROR: {current} returned no readable text: the page is built by JavaScript.{suffix} "
+                "Try a server-rendered page about the same thing (a GitHub profile, Wikipedia, a company page)."
+            )
         if _looks_blocked(text):
             return (
                 f"ERROR: {current} came back as a bot check or a block page, so there was nothing "
