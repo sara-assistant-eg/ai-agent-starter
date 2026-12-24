@@ -40,15 +40,15 @@
   #thread{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 0 8px;display:flex;flex-direction:column;gap:12px}
   .msg{max-width:94%;line-height:1.8;font-size:15px;animation:pop .22s ease;min-width:0}
   @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-  .me{align-self:flex-start;background:linear-gradient(135deg,#1b5f7a,#17506a);border:1px solid #24688a;
-      border-radius:16px 16px 4px 16px;padding:10px 14px;overflow-wrap:anywhere}
-  .bot{align-self:flex-end;background:var(--card);border:1px solid var(--line);
-       border-radius:16px 16px 16px 4px;padding:11px 13px;width:100%;min-width:0}
-  .bot .text{white-space:pre-wrap;overflow-wrap:anywhere}
+  .me{align-self:flex-start;background:linear-gradient(135deg,#1f8aa8,#15708c);border:1px solid #35a3c4;
+      border-radius:16px 16px 4px 16px;padding:10px 14px;overflow-wrap:anywhere;color:#f2fbff}
+  .bot, .answer{
+    align-self:flex-end;background:#0b2033;border:1px solid #1b3d5c;
+    border-radius:16px 16px 16px 4px;padding:11px 13px;width:100%;min-width:0;
+  }
+  .bot .text, .answer .text{white-space:pre-wrap;overflow-wrap:anywhere}
   .turn{align-self:flex-end;display:flex;flex-direction:column;gap:8px;width:100%;max-width:94%;min-width:0}
-  .answer{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 16px 4px;
-          padding:11px 13px;width:100%;min-width:0;animation:pop .22s ease}
-  .answer .text{white-space:pre-wrap;overflow-wrap:anywhere}
+  .answer{animation:pop .22s ease}
 
   /* --- tool strip --------------------------------------------------- */
   .tools{display:flex;flex-direction:column;gap:7px;min-width:0}
