@@ -199,14 +199,34 @@ def _memory_path() -> str:
     return os.environ.get("MEMORY_PATH") or "/tmp/agent_memory.sqlite3"
 
 
+MAX_REQUESTS_PER_INSTANCE = 90  # site-wide, per warm instance
+_INSTANCE_HITS: list[float] = []
+
+
 def _rate_ok(ip: str) -> bool:
+    """Fail closed: when in doubt, deny.
+
+    This counter lives in the function instance, so the real ceiling is
+    per-instance, not per-site. The atomic version needs one statement per
+    request against a rate_limits table (ip_hash, day, count) with
+    INSERT ... ON CONFLICT DO UPDATE ... RETURNING count; that is a migration to
+    run once at boot, written down in README rather than faked here.
+    """
     now = time.time()
+    global _INSTANCE_HITS
+    _INSTANCE_HITS = [t for t in _INSTANCE_HITS if now - t < WINDOW_SECONDS]
+    if len(_INSTANCE_HITS) >= MAX_REQUESTS_PER_INSTANCE:
+        return False
     hits = [t for t in _HITS.get(ip, []) if now - t < WINDOW_SECONDS]
     if len(hits) >= MAX_REQUESTS_PER_WINDOW:
         _HITS[ip] = hits
         return False
     hits.append(now)
     _HITS[ip] = hits
+    _INSTANCE_HITS.append(now)
+    if len(_HITS) > 2_000:  # keep a public endpoint from growing memory without bound
+        for key in [k for k, v in _HITS.items() if not v][:1_000]:
+            _HITS.pop(key, None)
     return True
 
 

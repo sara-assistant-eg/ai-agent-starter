@@ -285,3 +285,25 @@ ruff check .
 ## الترخيص
 
 MIT — استخدمه، عدّل فيه، وابنِ عليه.
+
+## Migration to run once (rate limiting)
+
+The in-memory limiter is per instance and fails closed. The atomic version is one
+statement per request:
+
+```sql
+create table if not exists agent.rate_limits (
+  ip_hash text not null,
+  day date not null,
+  count int not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (ip_hash, day)
+);
+
+insert into agent.rate_limits (ip_hash, day, count) values ($1, current_date, 1)
+on conflict (ip_hash, day) do update set count = agent.rate_limits.count + 1, updated_at = now()
+returning count;
+```
+
+`ip_hash` carries the per-IP hash, or the reserved key `__global__` for the
+site-wide counter. Read-then-write lets two simultaneous requests both pass.
