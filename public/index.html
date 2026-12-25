@@ -255,13 +255,29 @@
   };
   const label = name => LABELS[name] || 'أداة';
 
+  /* host + path, no protocol, and our own deployment always shows its public name */
+  function prettyUrl(raw){
+    const value = (raw || '').trim();
+    if(!value) return '';
+    const withScheme = /^https?:\/\//i.test(value) ? value : 'https://' + value;
+    try{
+      const parsed = new URL(withScheme);
+      let host = parsed.hostname.replace(/^www\./i, '');
+      if(/(^|-)sara-assistant-eg\.vercel\.app$/i.test(host)) host = 'sara-ai-agent.vercel.app';
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '';
+      return host + path;
+    }catch(e){
+      return value.replace(/^https?:\/\//i, '');
+    }
+  }
+
   function shortValue(name, args){
     args = args || {};
     if(name === 'get_current_time') return args.timezone || 'Africa/Cairo';
     if(name === 'calculate') return args.expression || '';
     if(name === 'wikipedia_summary') return args.query || '';
-    if(name === 'fetch_url') return (args.url || '').replace(/^https?:\/\//, '');
-    if(name === 'page_image') return (args.url || '').replace(/^https?:\/\//, '');
+    if(name === 'fetch_url') return prettyUrl(args.url);
+    if(name === 'page_image') return prettyUrl(args.url);
     if(name === 'read_data_file') return args.path || '';
     return '';
   }
