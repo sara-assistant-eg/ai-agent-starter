@@ -540,6 +540,10 @@ def _wiki_tokens(text: str) -> set[str]:
 
 
 DIFFERENT_SUBJECT_WORDS = {"تلك", "ذلك", "هذا", "هذه", "أخرى", "اخرى", "آخر", "اخر", "غير"}
+WORK_ADJECTIVES = {
+    "الماضية", "الاخيرة", "الأخيرة", "الكبرى", "الصغرى", "الجديدة", "القديمة", "الاولى",
+    "الأولى", "الثانية", "الثالثة", "الطويلة", "القصيرة", "الاخرى", "الأخرى", "العظيمة",
+}
 GENERIC_TITLE_WORDS = {
     "رواية", "كتاب", "فيلم", "مسلسل", "رياضيات", "فيزياء", "كيمياء", "مدينة", "دولة",
     "مغني", "ممثل", "لاعب", "شاعر", "كاتب", "عالم", "ملك", "رئيس",
@@ -569,7 +573,11 @@ def _same_subject(query: str, page_title: str) -> bool:
     extra = found - asked
     if extra & DIFFERENT_SUBJECT_WORDS:
         return False  # «تلك الأيام» is a different book from «الأيام»
-    return asked.issubset(found) and (extra <= GENERIC_TITLE_WORDS or len(extra) <= 2)
+    if extra <= GENERIC_TITLE_WORDS:
+        return True
+    # A fuller personal name is the same person («نابليون» -> «نابليون بونابرت»),
+    # but an adjective on a work makes it a different work («الأيام الماضية»).
+    return len(asked) == 1 and len(found) == 2 and not (extra & WORK_ADJECTIVES)
 
 
 def _bare_subject(query: str) -> str:
