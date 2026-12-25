@@ -669,7 +669,36 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         self._send(200, {"ok": True, "service": "ai-agent-starter web"})
 
+    def _feedback(self) -> None:
+        """Thumbs up/down, with an optional one-line comment."""
+        try:
+            length = int(self.headers.get("content-length") or 0)
+            data = json.loads(self.rfile.read(min(length, 8000)).decode("utf-8", "replace")) if length else {}
+        except Exception:  # noqa: BLE001
+            self._send(400, {"error": "طلب غير صالح."})
+            return
+        expected = _access_code()
+        if expected and not _same(str(data.get("code") or "").strip(), expected):
+            self._send(401, {"error": "كود الدخول غلط."})
+            return
+        store = _db()
+        if store is None:
+            self._send(200, {"ok": True, "stored": False})
+            return
+        store.add_feedback(
+            str(data.get("vote") or "down"),
+            str(data.get("comment") or ""),
+            str(data.get("question") or ""),
+            str(data.get("answer") or ""),
+            str(data.get("model") or ""),
+            float(data.get("latency") or 0),
+        )
+        self._send(200, {"ok": True, "stored": True})
+
     def do_POST(self) -> None:  # noqa: N802
+        if self.path.split("?")[0].rstrip("/").endswith("/feedback"):
+            self._feedback()
+            return
         started = time.time()
         ip = (self.headers.get("x-forwarded-for") or "local").split(",")[0].strip()
         if not _rate_ok(ip):

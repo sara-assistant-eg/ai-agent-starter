@@ -202,6 +202,37 @@ class handler(BaseHTTPRequestHandler):
         if not db.enabled():
             self._send_html(500, self._page("admin", "<p class=\"empty\">DATABASE_URL is not set.</p>"))
             return
+        summary = ""
+        try:
+            stats = db.feedback_summary(8)
+        except Exception:  # noqa: BLE001
+            stats = {"up": 0, "down": 0, "total": 0, "worst": []}
+        if stats["total"]:
+            rows = []
+            for created, item in stats["worst"]:
+                rows.append(
+                    "<tr>"
+                    f"<td class=\"mono\">{_cairo(created)}</td>"
+                    "<td>" + html.escape((item.get('question') or '')[:80]) + "</td>"
+                    "<td>" + (html.escape((item.get('comment') or '')[:120]) or '<span class="empty">—</span>') + "</td>"
+                    f"<td class=\"mono\">{html.escape(item.get('model') or '')}</td>"
+                    f"<td class=\"mono\">{item.get('latency') or 0}s</td>"
+                    "</tr>"
+                )
+            summary = (
+                "<h2>التقييم</h2>"
+                f"<p><span class=\"pill\">👍 {stats['up']}</span> "
+                f"<span class=\"pill\">👎 {stats['down']}</span> "
+                f"<span class=\"pill\">المجموع {stats['total']}</span></p>"
+                + (
+                    "<table><thead><tr><th>الوقت</th><th>السؤال</th><th>التعليق</th>"
+                    "<th>الموديل</th><th>الزمن</th></tr></thead><tbody>"
+                    + "".join(rows)
+                    + "</tbody></table>"
+                    if rows
+                    else ""
+                )
+            )
         sessions = db.list_sessions(200)
         if not sessions:
             self._send_html(200, self._page("admin", "<p class=\"empty\">مفيش محادثات لسه.</p>"))

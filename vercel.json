@@ -22,6 +22,10 @@
     {
       "source": "/admin",
       "destination": "/api/admin"
+    },
+    {
+      "source": "/api/feedback",
+      "destination": "/api/chat"
     }
   ]
 }

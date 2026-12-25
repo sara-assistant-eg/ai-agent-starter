@@ -147,6 +147,63 @@ def cache_put(key: str, question: str, answer: str, model: str) -> None:
     )
 
 
+FEEDBACK_NS = "feedback:"
+
+
+def add_feedback(vote: str, comment: str, question: str, answer: str, model: str, latency: float) -> None:
+    """A thumbs vote, stored next to the message it rates. This is the eval loop."""
+    import hashlib
+    import json
+
+    seed = hashlib.sha256((question + "\x00" + answer[:500]).encode("utf-8")).hexdigest()[:32]
+    sid = touch_session(FEEDBACK_NS + seed)
+    if sid is None:
+        return
+    _query(
+        "insert into agent.messages (session_id, role, content, meta) values (%s, 'user', %s, %s)",
+        (
+            sid,
+            json.dumps(
+                {
+                    "vote": "up" if str(vote).lower() in ("up", "1", "👍", "like") else "down",
+                    "comment": (comment or "")[:400],
+                    "question": (question or "")[:400],
+                    "answer": (answer or "")[:800],
+                    "model": model or "",
+                    "latency": round(float(latency or 0), 2),
+                },
+                ensure_ascii=False,
+            ),
+            json.dumps({"feedback": True}),
+        ),
+    )
+
+
+def feedback_summary(limit: int = 12) -> dict:
+    """Totals plus the worst-rated answers, for /admin."""
+    import json
+
+    rows = _query(
+        "select content, created_at from agent.messages where role = 'user' "
+        "and session_id in (select session_id from agent.messages where meta->>'feedback' = 'true') "
+        "order by created_at desc limit 500",
+        fetch=True,
+    ) or []
+    up = down = 0
+    worst = []
+    for content, created in rows:
+        try:
+            item = json.loads(content)
+        except Exception:  # noqa: BLE001
+            continue
+        if item.get("vote") == "up":
+            up += 1
+        else:
+            down += 1
+            worst.append((created, item))
+    return {"up": up, "down": down, "total": up + down, "worst": worst[:limit]}
+
+
 def list_sessions(limit: int = 100) -> list[dict[str, Any]]:
     rows = _query(
         "select s.id, s.created_at, s.last_seen, count(m.id) as messages, "

@@ -388,9 +388,38 @@
     speak.type = 'button'; speak.title = 'اسمع الرد'; speak.setAttribute('aria-label','اسمع الرد');
     const info = el('button','info','i');
     info.type = 'button'; info.title = 'تفاصيل الرد'; info.setAttribute('aria-label','تفاصيل الرد');
-    foot.append(speak, info);
+    const up = el('button','tts','👍');
+    up.type = 'button'; up.title = 'إجابة مفيدة'; up.setAttribute('aria-label','إجابة مفيدة');
+    const down = el('button','tts','👎');
+    down.type = 'button'; down.title = 'إجابة مش مفيدة'; down.setAttribute('aria-label','إجابة مش مفيدة');
+    foot.append(speak, info, up, down);
     box.append(text, img, meta, note, foot);
     info.addEventListener('click', () => meta.classList.toggle('show'));
+    function sendVote(vote, comment){
+      const lastQ = state.lastQuestion || '';
+      fetch('/api/feedback', {
+        method:'POST', headers:{'content-type':'application/json'},
+        body: JSON.stringify({code, vote, comment: comment || '', question: lastQ,
+                              answer: (text.textContent || '').slice(0, 800),
+                              model: state.model || '', latency: state.seconds || 0})
+      }).catch(() => {});
+      up.disabled = true; down.disabled = true;
+      up.style.opacity = vote === 'up' ? 1 : .35;
+      down.style.opacity = vote === 'down' ? 1 : .35;
+      note.textContent = vote === 'up' ? 'شكرًا، اتسجلت.' : 'شكرًا، اتسجلت.';
+    }
+    up.addEventListener('click', () => sendVote('up', ''));
+    down.addEventListener('click', () => {
+      const box = el('div','tts-note','');
+      const input = el('input','');
+      input.placeholder = 'اكتب سطر واحد: إيه اللي كان غلط؟';
+      input.style.cssText = 'margin:6px 0;padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:inherit;width:100%';
+      const send = el('button','tts','ابعت');
+      send.type = 'button';
+      send.addEventListener('click', () => { sendVote('down', input.value || ''); box.remove(); });
+      box.append(input, send);
+      foot.after(box);
+    });
     speak.addEventListener('click', () => {
       if(speak.dataset.on === 'true'){ stopSpeaking(); return; }
       speakAnswer(text.textContent, speak, note);
@@ -463,6 +492,7 @@
     history.push({role:'user', content:text});
     addUser(text);
     const state = newTurn();
+    state.lastQuestion = text;
     const thinking = el('div','thinking');
     thinking.appendChild(el('span','', 'الوكيل بيفكر'));
     const dots = el('span','dots'); dots.innerHTML = '<span></span><span></span><span></span>';
@@ -504,6 +534,7 @@
       }
       else if(ev.type === 'answer'){
         thinking.remove();
+        state.model = ev.model || ''; state.seconds = ev.seconds || 0;
         const a = ensureAnswer(state);
         let body = (ev.answer || '').trim();
         if(state.imageUrl){
@@ -575,7 +606,7 @@
         handle({type:'tool_result', result: call.result});
         await wait(260);
       }
-      handle({type:'answer', answer: data.answer, steps: data.steps, seconds: data.seconds, model: data.model});
+      handle({type:'answer', answer: data.answer, steps: data.steps, seconds: data.seconds, model: data.model, cached: data.cached});
     }catch(err){
       thinking.remove();
       const a = ensureAnswer(state);
