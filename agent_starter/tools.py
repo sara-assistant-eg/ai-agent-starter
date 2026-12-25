@@ -513,6 +513,65 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
     return "ERROR: too many redirects."
 
 
+WIKI_STOPWORDS = {
+    "مين", "من", "هو", "هي", "اللي", "الذي", "التي", "عن", "في", "على", "كتب", "كتاب",
+    "رواية", "فيلم", "مسلسل", "قصة", "مؤلف", "كاتب", "صاحب", "صاحبة", "ايه", "إيه",
+    "what", "who", "the", "of", "a", "an", "book", "novel", "written", "by",
+}
+
+
+def _wiki_tokens(text: str) -> set[str]:
+    import re
+    import unicodedata
+
+    clean = unicodedata.normalize("NFKD", text or "")
+    clean = re.sub(r"[\u064b-\u065f\u0670\u06d6-\u06ed]", "", clean)  # Arabic diacritics
+    clean = re.sub(r"\([^)]*\)", " ", clean)                             # drop "(رواية)" style qualifiers
+    clean = re.sub(r"[^\w\s\u0600-\u06ff]", " ", clean).lower()
+    words = set()
+    for word in clean.split():
+        if len(word) <= 1:
+            continue
+        if word.startswith("و") and len(word) > 3:  # وتناسب -> تناسب
+            word = word[1:]
+        words.add(word)
+    return {w for w in words if w not in WIKI_STOPWORDS}
+
+
+GENERIC_TITLE_WORDS = {
+    "رواية", "كتاب", "فيلم", "مسلسل", "رياضيات", "فيزياء", "كيمياء", "مدينة", "دولة",
+    "مغني", "ممثل", "لاعب", "شاعر", "كاتب", "عالم", "ملك", "رئيس",
+}
+
+
+def _same_subject(query: str, page_title: str) -> bool:
+    """Does the page Wikipedia picked actually match what was asked about?
+
+    «الأيام رواية» resolves to «تلك الأيام (رواية)», a different book by a
+    different author. Extra significant words in the title mean a different
+    subject, and that is exactly the silent wrong answer to catch.
+    """
+    asked = _wiki_tokens(query)
+    found = _wiki_tokens(page_title)
+    if not asked or not found:
+        return True
+    if asked == found:
+        return True
+    if found.issubset(asked):
+        return True  # the page covers part of a compound phrase: نسبة وتناسب -> تناسب
+    extra = found - asked
+    return asked.issubset(found) and extra <= GENERIC_TITLE_WORDS
+
+
+def _bare_subject(query: str) -> str:
+    """The question without the words that describe what kind of thing it is."""
+    import re
+
+    words = [w for w in re.split(r"\s+", (query or "").strip()) if w]
+    kept = [w for w in words if w.strip("؟?،,").lower() not in WIKI_STOPWORDS]
+    return " ".join(kept).strip()
+
+
 def build_default_registry() -> ToolRegistry:
     registry = ToolRegistry()
 
@@ -573,31 +632,56 @@ def build_default_registry() -> ToolRegistry:
         import requests
 
         headers = {"User-Agent": "ai-agent-starter/0.1 (learning project)"}
-        search = requests.get(
-            f"https://{lang}.wikipedia.org/w/api.php",
-            params={
-                "action": "query",
-                "list": "search",
-                "srsearch": query,
-                "srlimit": 1,
-                "format": "json",
-            },
-            headers=headers,
-            timeout=20,
-        )
-        search.raise_for_status()
-        hits = search.json().get("query", {}).get("search", [])
-        if not hits:
+
+        def search(term: str) -> str | None:
+            found = requests.get(
+                f"https://{lang}.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": term,
+                    "srlimit": 1,
+                    "format": "json",
+                },
+                headers=headers,
+                timeout=20,
+            )
+            found.raise_for_status()
+            hits = found.json().get("query", {}).get("search", [])
+            return hits[0]["title"] if hits else None
+
+        def extract_of(page_title: str) -> str:
+            page = requests.get(
+                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(page_title)}",
+                headers=headers,
+                timeout=20,
+            )
+            page.raise_for_status()
+            return page.json().get("extract") or "(no summary)"
+
+        first = search(query)
+        if not first:
             return f"No Wikipedia article found for {query!r} in {lang}."
-        title = hits[0]["title"]
-        page = requests.get(
-            f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title)}",
-            headers=headers,
-            timeout=20,
-        )
-        page.raise_for_status()
-        extract = page.json().get("extract") or "(no summary)"
-        return f"{title}: {extract}"[:1500]
+        chosen, verdict = first, _same_subject(query, first)
+        if not verdict:
+            # A similar title can be a different book, person or place. Try the bare
+            # subject before trusting the first hit.
+            bare = _bare_subject(query)
+            if bare and bare != query:
+                second = search(bare)
+                if second and _same_subject(query, second):
+                    chosen, verdict = second, True
+                elif second:
+                    chosen = second
+        body = extract_of(chosen)
+        if not verdict:
+            return (
+                f"MISMATCH: asked about {query!r} but Wikipedia resolved to {chosen!r}. "
+                "This page is probably a different subject: do not state facts from it. "
+                "Say you are not sure, or ask which one they mean.\n"
+                f"PAGE: {chosen}\nEXTRACT: {body}"
+            )[:1500]
+        return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
 
     @registry.tool(
         "read_data_file",
