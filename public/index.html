@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>وكيل ذكاء اصطناعي — نسخة الويب</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#071322" />
 <style>
   :root{
     --navy:#071322; --navy2:#0b2138; --card:#0e2942; --line:#1d4a6b;
@@ -25,11 +28,8 @@
     display:flex; align-items:center; gap:12px; padding:16px 18px;
     border-bottom:1px solid rgba(34,195,174,.18);
   }
-  .logo{
-    width:36px;height:36px;border-radius:10px;flex:0 0 auto;
-    background:linear-gradient(140deg,var(--teal),#146b8f);
-    display:grid;place-items:center;font-weight:800;color:#05202b;font-size:17px;
-  }
+  .logo{width:36px;height:36px;flex:0 0 auto;display:grid;place-items:center}
+  .logo svg{display:block;width:36px;height:36px;border-radius:9px}
   header h1{font-size:16px;margin:0;font-weight:700}
   header p{margin:2px 0 0;font-size:12px;color:var(--muted)}
   .badge{
@@ -152,6 +152,8 @@
   .lockcard{width:100%;max-width:400px;background:linear-gradient(170deg,#0d2942,#0a1c2e);
             border:1px solid var(--line);border-radius:22px;padding:26px 22px;text-align:center;
             box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .lockmark{display:flex;justify-content:center;margin:0 0 12px}
+  .lockmark svg{width:64px;height:64px;border-radius:16px;display:block}
   .lockcard h2{margin:0 0 6px;font-size:18px}
   .lockcard p{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.7}
   .codebox{
@@ -176,7 +178,7 @@
 <body>
 
 <header>
-  <div class="logo">و</div>
+  <div class="logo"><svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true" focusable="false"><defs><linearGradient id="lg-teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c3ae"/><stop offset="1" stop-color="#12897c"/></linearGradient><linearGradient id="lg-navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2138"/><stop offset="1" stop-color="#071322"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#lg-navy)"/><rect x="7.19" y="7.19" width="49.62" height="49.62" fill="url(#lg-teal)"/><rect x="7.19" y="7.19" width="49.62" height="49.62" fill="url(#lg-teal)" transform="rotate(45 32 32)"/><rect x="19.4" y="19.4" width="25.2" height="25.2" fill="#071322" transform="rotate(45 32 32)"/><circle cx="32" cy="32" r="5.4" fill="url(#lg-teal)"/></svg></div>
   <div>
     <h1>وكيل ذكاء اصطناعي حقيقي</h1>
     <p>بيفكر، بينادي أدوات، وبيرد</p>
@@ -208,6 +210,7 @@
 
 <div id="lock">
   <div class="lockcard">
+    <div class="lockmark"><svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><defs><linearGradient id="lk-teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c3ae"/><stop offset="1" stop-color="#12897c"/></linearGradient><linearGradient id="lk-navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2138"/><stop offset="1" stop-color="#071322"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#lk-navy)"/><rect x="7.19" y="7.19" width="49.62" height="49.62" fill="url(#lk-teal)"/><rect x="7.19" y="7.19" width="49.62" height="49.62" fill="url(#lk-teal)" transform="rotate(45 32 32)"/><rect x="19.4" y="19.4" width="25.2" height="25.2" fill="#071322" transform="rotate(45 32 32)"/><circle cx="32" cy="32" r="5.4" fill="url(#lk-teal)"/></svg></div>
     <h2>كود الدخول</h2>
     <p>اللينك عام، فمحتاج الكود ده علشان تستخدمه.</p>
     <div class="codebox" id="codeShown">SARA2026</div>
