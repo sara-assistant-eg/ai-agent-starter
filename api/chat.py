@@ -268,8 +268,24 @@ def _arithmetic_only(message: str) -> str | None:
     return text
 
 
+DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def _normalise_math(expression: str) -> str:
+    """The calculate tool speaks ASCII: give it * and /, and Latin digits."""
+    return (
+        expression.translate(DIGITS)
+        .replace("×", "*")
+        .replace("÷", "/")
+        .replace("٪", "%")
+        .replace("−", "-")
+        .replace("^", "**")
+    )
+
+
 def _math_answer(expression: str) -> str | None:
     """Run the same calculate tool the agent has, and format the number."""
+    expression = _normalise_math(expression)
     try:
         from agent_starter.tools import default_registry
 
