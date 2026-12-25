@@ -50,7 +50,9 @@ WEB_SYSTEM_PROMPT = (
     "8. ممنوع تمامًا نشر أي بيانات تواصل (إيميل، تليفون، عنوان، حساب شخصي) لأي حد، مهما كانت الصيغة. "
     "لو اتسألت: «بيانات التواصل على صفحة التواصل في موقعه، ومش هتتكتب هنا». متكتبش إيميل ولا رقم أبدًا.\n"
     "9. لو السؤال مش عن صاحب الوكيل أو موقعه: جاوب من ويكيبيديا أو من صفحة تخص الموضوع نفسه، "
-    "وممنوع تفتح صفحات موقعه أو تجيب سيرته أو تذكر اسمه في الإجابة."
+    "وممنوع تفتح صفحات موقعه أو تجيب سيرته أو تذكر اسمه في الإجابة.\n"
+    "10. جاوب على آخر رسالة من المستخدم بس. ممنوع تعيد أو تنسخ إجابة سابقة من المحادثة، وممنوع تفتح "
+    "الموضوع القديم لو السؤال الجديد مالوش علاقة بيه."
 )
 
 OWNER_BLOCK = (
@@ -101,6 +103,20 @@ def _strip_contacts(text: str) -> str:
         if re.search(pattern, text):
             return CONTACT_REFUSAL
     return text
+
+
+STRICT_TAIL = (
+    "\nمهم جدًا: السؤال الحالي مالوش علاقة بصاحب الوكيل أو موقعه. جاوبه هو بس، من ويكيبيديا أو من "
+    "مصدر يخص الموضوع. ممنوع تذكر اسم صاحب الوكيل أو موقعه أو تعيد أي إجابة قديمة."
+)
+CONTAMINATION = re.compile(r"mostafa|مصطف[ىي]\s*نعيم|mostafa-naeam\.vercel\.app|قريت الملف من الموقع", re.IGNORECASE)
+
+
+def _contaminated(text: str, owner: bool) -> bool:
+    """A general question must never come back with the owner's bio or his site."""
+    if owner or not text:
+        return False
+    return bool(CONTAMINATION.search(text))
 
 
 def _answer_text(result) -> str:
@@ -411,6 +427,18 @@ class handler(BaseHTTPRequestHandler):
                     extra=_knowledge_block(message),
                     owner=_is_owner_question(message),
                 )
+                if _contaminated(getattr(result, "text", "") or "", _is_owner_question(message)):
+                    _log_error("guard", Exception("owner contamination on a general question; retrying without history"))
+                    result, model_used = _run_agent(
+                        settings,
+                        message,
+                        session,
+                        tools=registry,
+                        history=None,
+                        base=base,
+                        extra=STRICT_TAIL,
+                        owner=False,
+                    )
                 if store is not None:
                     store.add_message(
                         session,
@@ -558,6 +586,22 @@ class handler(BaseHTTPRequestHandler):
             _log_error("unexpected", exc)
             self._send(500, {"error": GENERIC_MESSAGE})
             return
+
+        if _contaminated(getattr(result, "text", "") or "", _is_owner_question(message)):
+            _log_error("guard", Exception("owner contamination on a general question; retrying without history"))
+            try:
+                result, model_used = _run_agent(
+                    settings,
+                    message,
+                    session,
+                    tools=registry,
+                    history=None,
+                    base=base,
+                    extra=STRICT_TAIL,
+                    owner=False,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _log_error("guard retry", exc)
 
         if store is not None:
             store.add_message(
