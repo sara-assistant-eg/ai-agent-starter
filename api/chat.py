@@ -245,6 +245,49 @@ def _needs_calculator(message: str) -> bool:
     return bool(ARITHMETIC.search(message or ""))
 
 
+CUE_WORDS = re.compile(
+    r"\b(?:احسب|احسبلي|كام|كم|يساوي|يساوى|الناتج|من فضلك|بليز|please|calculate)\b",
+    re.IGNORECASE,
+)
+PURE_MATH = re.compile(r"^[\d\s.,()\-+*/x×÷%^]+$")
+
+
+def _arithmetic_only(message: str) -> str | None:
+    """The expression itself, when the whole message is just a sum.
+
+    The model never does arithmetic here: the tool computes it and the answer is
+    the tool's number, so a hard sum cannot come back confidently wrong.
+    """
+    text = CUE_WORDS.sub(" ", message or "")
+    text = text.replace("=", " ").replace("؟", " ").replace("?", " ")
+    text = " ".join(text.split()).strip(" .،,")
+    if not text or not PURE_MATH.match(text):
+        return None
+    if not re.search(r"\d\s*[-+*/x×÷%^]\s*\d", text):
+        return None
+    return text
+
+
+def _math_answer(expression: str) -> str | None:
+    """Run the same calculate tool the agent has, and format the number."""
+    try:
+        from agent_starter.tools import default_registry
+
+        out = str(default_registry().run("calculate", {"expression": expression})).strip()
+    except Exception as exc:  # noqa: BLE001
+        _log_error("calculate", exc)
+        return None
+    if not out or out.startswith("ERROR"):
+        return None
+    try:
+        value = float(out)
+    except ValueError:
+        return out
+    if value == int(value):
+        return str(int(value))
+    return f"{value:.6g}"
+
+
 def _is_owner_question(message: str) -> bool:
     return bool(OWNER_TOPIC.search(message or ""))
 
@@ -577,6 +620,19 @@ class handler(BaseHTTPRequestHandler):
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(), emit, owner=_is_owner_question(message))
 
+                expression = _arithmetic_only(message)
+                if expression:
+                    answer = _math_answer(expression)
+                    if answer:
+                        store0 = _db()
+                        if store0 is not None:
+                            store0.add_message(session, "user", message)
+                            store0.add_message(session, "assistant", answer, {"model": "calculate", "steps": 1})
+                        emit({"type": "tool", "name": "calculate", "arguments": {"expression": expression}})
+                        emit({"type": "answer", "answer": answer, "steps": 1, "stopped": "done",
+                              "model": "calculate", "provider": "tool", "seconds": round(time.time() - started, 2),
+                              "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+                        return
                 store = _db()
                 stored_history = None
                 if store is not None:
@@ -766,6 +822,19 @@ class handler(BaseHTTPRequestHandler):
             stored_history = store.history(session, 6) or None
             store.add_message(session, "user", message)
             store.prune(7)
+
+        expression = _arithmetic_only(message)
+        if expression:
+            answer = _math_answer(expression)
+            if answer:
+                store = _db()
+                if store is not None:
+                    store.add_message(session, "user", message)
+                    store.add_message(session, "assistant", answer, {"model": "calculate", "steps": 1})
+                self._send(200, {"answer": answer, "tools": [{"name": "calculate", "arguments": {"expression": expression}}],
+                                 "steps": 1, "stopped": "done", "model": "calculate", "provider": "tool",
+                                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+                return
 
         cache_key = _cache_key(message, _is_owner_question(message), _looks_like_followup(message))
         if cache_key and store is not None:
