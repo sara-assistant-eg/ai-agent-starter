@@ -538,6 +538,7 @@ def _wiki_tokens(text: str) -> set[str]:
     return {w for w in words if w not in WIKI_STOPWORDS}
 
 
+DIFFERENT_SUBJECT_WORDS = {"تلك", "ذلك", "هذا", "هذه", "أخرى", "اخرى", "آخر", "اخر", "غير"}
 GENERIC_TITLE_WORDS = {
     "رواية", "كتاب", "فيلم", "مسلسل", "رياضيات", "فيزياء", "كيمياء", "مدينة", "دولة",
     "مغني", "ممثل", "لاعب", "شاعر", "كاتب", "عالم", "ملك", "رئيس",
@@ -565,7 +566,9 @@ def _same_subject(query: str, page_title: str) -> bool:
     if found.issubset(asked):
         return True  # the page covers part of a compound phrase: نسبة وتناسب -> تناسب
     extra = found - asked
-    return asked.issubset(found) and extra <= GENERIC_TITLE_WORDS
+    if extra & DIFFERENT_SUBJECT_WORDS:
+        return False  # «تلك الأيام» is a different book from «الأيام»
+    return asked.issubset(found) and (extra <= GENERIC_TITLE_WORDS or len(extra) <= 2)
 
 
 def _bare_subject(query: str) -> str:

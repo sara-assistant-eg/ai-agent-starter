@@ -32,3 +32,13 @@ def test_exact_titles_match():
 def test_bare_subject_drops_the_kind_of_thing():
     assert _bare_subject("الأيام رواية") == "الأيام"
     assert _bare_subject("مين كتب رواية الأيام؟") in ("الأيام", "الأيام؟")
+
+
+def test_a_full_name_extension_is_the_same_subject():
+    assert _same_subject("نابليون", "نابليون بونابرت") is True
+    assert _same_subject("مين نابليون؟", "نابليون بونابرت") is True
+
+
+def test_a_demonstrative_means_a_different_work():
+    assert _same_subject("الأيام", "تلك الأيام (رواية)") is False
+    assert _same_subject("الأيام رواية", "هذا الأيام") is False
