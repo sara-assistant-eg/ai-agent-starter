@@ -308,6 +308,19 @@ def _rate_ok(ip: str) -> bool:
     INSERT ... ON CONFLICT DO UPDATE ... RETURNING count; that is a migration to
     run once at boot, written down in README rather than faked here.
     """
+    # With D1 the counter is one atomic statement, so the limit is real across instances.
+    try:
+        import store as dbm
+
+        if getattr(dbm, "BACKEND", "") == "d1":
+            import hashlib
+
+            used = dbm.rate_limit_hit(hashlib.sha256(ip.encode("utf-8")).hexdigest()[:32], MAX_REQUESTS_PER_WINDOW)
+            if used is not None:
+                return used <= MAX_REQUESTS_PER_WINDOW
+    except Exception as exc:  # noqa: BLE001
+        _log_error("rate limit", exc)
+
     now = time.time()
     global _INSTANCE_HITS
     _INSTANCE_HITS = [t for t in _INSTANCE_HITS if now - t < WINDOW_SECONDS]
@@ -427,7 +440,7 @@ def _is_owner_question(message: str) -> bool:
 def _db():
     """The storage module, or None when this deployment has no database."""
     try:
-        import db  # lives next to this file
+        import store as db  # picks Postgres or D1 by DB_BACKEND
     except Exception as exc:  # noqa: BLE001
         print(f"[chat] storage import failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return None

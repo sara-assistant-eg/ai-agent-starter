@@ -195,7 +195,7 @@ class handler(BaseHTTPRequestHandler):
     # -- views --------------------------------------------------------
     def _render_list(self) -> None:
         try:
-            import db
+            import store as db
         except Exception:  # noqa: BLE001
             self._send_html(500, self._page("admin", "<p class=\"empty\">storage module missing.</p>"))
             return
@@ -260,7 +260,7 @@ class handler(BaseHTTPRequestHandler):
 
     def _render_transcript(self, session_id: str) -> None:
         try:
-            import db
+            import store as db
         except Exception:  # noqa: BLE001
             self._send_html(500, self._page("admin", "<p class=\"empty\">storage module missing.</p>"))
             return
