@@ -210,6 +210,9 @@ def list_sessions(limit: int = 100) -> list[dict[str, Any]]:
         "(select content from agent.messages where session_id = s.id and role = 'user' "
         " order by created_at asc, id asc limit 1) as first_message "
         "from agent.sessions s left join agent.messages m on m.session_id = s.id "
+        "where exists (select 1 from agent.messages m2 where m2.session_id = s.id "
+        "and coalesce((m2.meta->>'cache')::boolean, false) = false "
+        "and coalesce((m2.meta->>'feedback')::boolean, false) = false) "
         "group by s.id, s.created_at, s.last_seen order by s.last_seen desc limit %s",
         (limit,),
         fetch=True,

@@ -144,7 +144,10 @@ def list_sessions(limit: int = 100) -> list[dict]:
         "(select count(*) from messages m where m.session_id = s.id) as messages, "
         "(select content from messages m where m.session_id = s.id and m.role = 'user' "
         " order by m.created_at asc, m.id asc limit 1) as first_message "
-        "from sessions s order by s.last_seen desc limit ?",
+        "from sessions s where exists (select 1 from messages m2 where m2.session_id = s.id "
+        "and coalesce(json_extract(m2.meta, '$.cache'), 0) = 0 "
+        "and coalesce(json_extract(m2.meta, '$.feedback'), 0) = 0) "
+        "order by s.last_seen desc limit ?",
         [max(1, min(limit, 500))],
     )
     return [

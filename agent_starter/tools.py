@@ -559,6 +559,34 @@ def _is_disambiguation(title: str) -> bool:
 
 WORK_QUESTION = re.compile(r"(كتاب|رواية|روايه|مؤلف|كتب|فيلم|مسلسل)")
 
+# The subject guard exists to stop a who-question about one person or work being
+# answered from a similar-but-different page («الأيام» -> «تلك الأيام (رواية)»).
+# It only makes sense for identity questions. A property question - a capital, a
+# population, a date, a currency - asks for a fact about a place or thing, and
+# applying subject matching there rejected correct pages («عاصمة اليابان» ->
+# «طوكيو») and produced «مش متأكد» on a basic question.
+IDENTITY_QUESTION = re.compile(
+    r"(\bمين\b|من هو|من هي|من هم|من هما|من اللى|من اللي|من الذي|من التي|"
+    r"who\b|whom\b)",
+    re.IGNORECASE,
+)
+WORK_AUTHOR_QUESTION = re.compile(r"(من كتب|من ألف|من الف|من مؤلف|مؤلف كتاب|مؤلف رواية)")
+PROPERTY_QUESTION = re.compile(
+    r"(عاصم|سكان|تعداد|عدد|تاريخ|متى|امتى|إمتى|عملة|عمله|مساحة|مساحه|كم|سعر|تكلفة|لغة|لغه|"
+    r"مناخ|طول|ارتفاع|ناتج|عمر|capital|population|currency|how many|how much|when\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_identity_question(text: str) -> bool:
+    """Who is this / who wrote this. Everything else skips the subject guard."""
+    body = text or ""
+    if WORK_AUTHOR_QUESTION.search(body):
+        return True
+    if PROPERTY_QUESTION.search(body):
+        return False
+    return bool(IDENTITY_QUESTION.search(body))
+
 
 def _same_subject(query: str, page_title: str, allow_extension: bool = True) -> bool:
     """Does the page Wikipedia picked actually match what was asked about?
@@ -699,10 +727,14 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
                 return ""
             return data.get("extract") or "(no summary)"
 
+        guarded = _is_identity_question(anchor)
+
         def pick(titles: list[str]) -> str | None:
             for candidate in titles:
                 if _is_disambiguation(candidate):
                     continue
+                if not guarded:
+                    return candidate  # a fact question: take the top page as-is
                 allow = not WORK_QUESTION.search(anchor)
                 if _same_subject(anchor, candidate, allow) and _same_subject(query, candidate, allow):
                     return candidate
@@ -717,6 +749,10 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
         if chosen:
             return f"PAGE: {chosen}\nEXTRACT: {extract_of(chosen)}"[:1500]
 
+        if not guarded:
+            return (
+                "ERROR: ويكيبيديا مش بترد دلوقتي. قول إنك مش قادر تتأكد من المعلومة دلوقتي."
+            )
         fallback = next((t for t in search(query) if not _is_disambiguation(t)), None)
         if not fallback:
             return (

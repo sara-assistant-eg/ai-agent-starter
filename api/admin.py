@@ -213,6 +213,9 @@ class handler(BaseHTTPRequestHandler):
                 rows.append(
                     "<tr>"
                     f"<td class=\"mono\">{_cairo(created)}</td>"
+                    "<td>"
+                    + ("\U0001F44E" if (item.get("vote") or "down") == "down" else "\U0001F44D")
+                    + "</td>"
                     "<td>" + html.escape((item.get('question') or '')[:80]) + "</td>"
                     "<td>" + (html.escape((item.get('comment') or '')[:120]) or '<span class="empty">—</span>') + "</td>"
                     f"<td class=\"mono\">{html.escape(item.get('model') or '')}</td>"
@@ -225,7 +228,7 @@ class handler(BaseHTTPRequestHandler):
                 f"<span class=\"pill\">👎 {stats['down']}</span> "
                 f"<span class=\"pill\">المجموع {stats['total']}</span></p>"
                 + (
-                    "<table><thead><tr><th>الوقت</th><th>السؤال</th><th>التعليق</th>"
+                    "<table><thead><tr><th>الوقت</th><th>التصويت</th><th>السؤال</th><th>التعليق</th>"
                     "<th>الموديل</th><th>الزمن</th></tr></thead><tbody>"
                     + "".join(rows)
                     + "</tbody></table>"
