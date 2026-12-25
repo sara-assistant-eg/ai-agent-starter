@@ -21,6 +21,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 
 from agent_starter.agent import DEFAULT_SYSTEM_PROMPT
@@ -337,49 +338,137 @@ def _system_prompt(base: str, owner: bool = False) -> str:
     return prompt
 
 
-def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app", extra: str = "", owner: bool = False):
-    from agent_starter.agent import build_agent
-    from agent_starter.memory import SQLiteMemory
+PROVIDER_PRESETS = (
+    # (provider, env var for the key, base_url, models in quality order)
+    ("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/",
+     ("gemini-3.8-flash", "gemini-2.5-flash")),
+    ("openrouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1",
+     ("meta-llama/llama-3.3-70b-instruct:free",)),
+    ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", ()),
+)
 
-    agent = build_agent(settings, tools=tools, memory=SQLiteMemory(settings.memory_path))
-    agent.system_prompt = _system_prompt(base, owner) + (extra or "")
-    return agent
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+RETRY_DELAYS = (2.0, 6.0)
+TURN_BUDGET_SECONDS = 40.0
+# Models that cannot call tools still answer plain questions as a last resort.
+NO_TOOL_MODELS = {"allam-2-7b"}
 
 
-def _model_chain(settings) -> list[str]:
-    """The configured model first, then every MODEL_FALLBACK entry (comma separated)."""
+@dataclass
+class Target:
+    provider: str
+    base_url: str
+    api_key: str
+    model: str
+
+
+def _groq_models(settings) -> list[str]:
     chain = [settings.model]
     for name in (os.environ.get("MODEL_FALLBACK") or "").split(","):
         name = name.strip()
         if name and name not in chain:
             chain.append(name)
+    # The reference deployment's lesson: every model has its own daily cap, so the
+    # chain carries the small no-tool model as the last resort instead of giving up.
+    for name in ("allam-2-7b",):
+        if name not in chain:
+            chain.append(name)
     return chain
 
 
-def _run_agent(settings, message: str, session: str, tools=None, history=None, base="", extra="", owner=False):
-    """Run the agent, moving to the next model when one refuses (daily cap, outage).
+def _targets(settings) -> list[Target]:
+    """Every provider and model we can try, best first, built from configuration."""
+    out: list[Target] = []
+    for provider, env_var, base_url, models in PROVIDER_PRESETS:
+        key = (os.environ.get(env_var) or "").strip()
+        if not key:
+            continue
+        for model in (models if models else _groq_models(settings)):
+            out.append(Target(provider, base_url, key, model))
+    return out
 
-    Groq's free tier caps requests per model per day, so the second model is
-    what keeps the demo alive when the first one hits its cap. Each failure is
-    logged for us; the visitor only ever sees one short Arabic line.
+
+def _status_of(exc: BaseException) -> int | None:
+    text = str(exc)
+    found = re.search(r"(?:error code|status(?: code)?)[:\s]*(\d{3})", text, re.IGNORECASE)
+    if found:
+        return int(found.group(1))
+    low = text.lower()
+    if "429" in low or "rate limit" in low or "quota" in low:
+        return 429
+    if "timeout" in low or "timed out" in low:
+        return 504
+    if "connection" in low or "network" in low:
+        return 503
+    return None
+
+
+def _retry_hint(exc: BaseException) -> float | None:
+    """The provider's own "try again in 5.4s" hint, when it gives one."""
+    found = re.search(r"try again in ([\d.]+)\s*(ms|s)", str(exc), re.IGNORECASE)
+    if not found:
+        return None
+    value = float(found.group(1))
+    return value / 1000.0 if found.group(2).lower() == "ms" else value
+
+
+def _make_agent_for(target: Target, tools, base: str, extra: str, owner: bool, settings):
+    from agent_starter.agent import Agent
+    from agent_starter.memory import SQLiteMemory
+    from agent_starter.providers import build_client
+    from types import SimpleNamespace
+
+    usable_tools = None if target.model in NO_TOOL_MODELS else tools
+    client_settings = SimpleNamespace(
+        api_key=target.api_key,
+        base_url=target.base_url,
+        model=target.model,
+        memory_path=settings.memory_path,
+        max_steps=settings.max_steps,
+        temperature=getattr(settings, "temperature", 0.2),
+        verbose=False,
+        provider=target.provider,
+    )
+    agent = Agent(
+        client=build_client(client_settings),
+        model=target.model,
+        tools=usable_tools,
+        memory=SQLiteMemory(settings.memory_path),
+        max_steps=settings.max_steps,
+        temperature=getattr(settings, "temperature", 0.2),
+    )
+    agent.system_prompt = _system_prompt(base, owner) + (extra or "")
+    return agent
+
+
+def _run_agent(settings, message: str, session: str, tools=None, history=None, base="", extra="", owner=False):
+    """Walk every provider and model until one answers.
+
+    Retry only on 429/5xx, honouring the provider's own retry hint, then fall
+    through to the next target. Any other 4xx is a bad key or a missing model:
+    retrying it would fail the same way, so it moves on immediately.
     """
     from agent_starter.agent import AgentError
 
     last: BaseException | None = None
-    for name in _model_chain(settings):
-        settings.model = name
-        for attempt in (1, 2):
+    deadline = time.time() + TURN_BUDGET_SECONDS
+    for target in _targets(settings):
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            if time.time() > deadline:
+                raise last if last is not None else AgentError("turn budget exhausted")
             try:
-                return _make_agent(settings, tools, base, extra, owner).run(
+                return _make_agent_for(target, tools, base, extra, owner, settings).run(
                     message, session_id=session, history=history
-                ), name
+                ), target.model
             except AgentError as exc:
                 last = exc
-                _log_error(f"model {name} attempt {attempt}", exc)
-                text = str(exc).lower()
-                # a per-minute cap clears in seconds: wait once and retry the same model
-                if attempt == 1 and any(m in text for m in ("429", "rate limit", "rate_limit")):
-                    time.sleep(3)
+                status = _status_of(exc)
+                _log_error(f"{target.provider}/{target.model} attempt {attempt + 1} status {status}", exc)
+                if status in RETRY_STATUSES and attempt < len(RETRY_DELAYS):
+                    wait = min(_retry_hint(exc) or RETRY_DELAYS[attempt], 8.0)
+                    if time.time() + wait > deadline:
+                        break
+                    time.sleep(wait)
                     continue
                 break
     raise last if last is not None else AgentError("no model configured")
