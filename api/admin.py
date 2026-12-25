@@ -259,7 +259,7 @@ class handler(BaseHTTPRequestHandler):
             + "".join(rows)
             + "</tbody></table>"
         )
-        self._send_html(200, self._page("المحادثات", table))
+        self._send_html(200, self._page("المحادثات", summary + table))
 
     def _render_transcript(self, session_id: str) -> None:
         try:
