@@ -557,7 +557,10 @@ def _is_disambiguation(title: str) -> bool:
     return "توضيح" in low or "disambiguation" in low or "(توضيح)" in low
 
 
-def _same_subject(query: str, page_title: str) -> bool:
+WORK_QUESTION = re.compile(r"(كتاب|رواية|روايه|مؤلف|كتب|فيلم|مسلسل)")
+
+
+def _same_subject(query: str, page_title: str, allow_extension: bool = True) -> bool:
     """Does the page Wikipedia picked actually match what was asked about?
 
     «الأيام رواية» resolves to «تلك الأيام (رواية)», a different book by a
@@ -577,14 +580,12 @@ def _same_subject(query: str, page_title: str) -> bool:
         return False  # «تلك الأيام» is a different book from «الأيام»
     if extra <= GENERIC_TITLE_WORDS:
         return True
-    # A fuller personal name is the same person («نابليون» -> «نابليون بونابرت»),
-    # but an adjective on a work makes it a different work («الأيام الماضية»).
-    return (
-        asked.issubset(found)
-        and len(asked) <= 2
-        and len(found) <= 4
-        and not (extra & WORK_ADJECTIVES)
-    )
+    if not allow_extension:
+        return False  # a work's title has to match, not extend
+    # A fuller personal name is the same person («صلاح الدين» -> «صلاح الدين الأيوبي»),
+    # but an extra word on a work makes it a different work («نهاية الأيام»).
+    roots = {w[2:] if w.startswith("ال") else w for w in extra}
+    return asked.issubset(found) and len(roots) <= 2 and not (extra & WORK_ADJECTIVES)
 
 
 def _bare_subject(query: str) -> str:
@@ -702,7 +703,8 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
             for candidate in titles:
                 if _is_disambiguation(candidate):
                     continue
-                if _same_subject(anchor, candidate) and _same_subject(query, candidate):
+                allow = not WORK_QUESTION.search(anchor)
+                if _same_subject(anchor, candidate, allow) and _same_subject(query, candidate, allow):
                     return candidate
             return None
 
