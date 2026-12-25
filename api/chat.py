@@ -234,6 +234,17 @@ def _mentions_own_site(arguments) -> bool:
     return any(host in blob for host in OWN_SITE_HOSTS)
 
 
+ARITHMETIC = re.compile(r"\d[\d\s.,]*\s*[-+*/x×÷%^]\s*\d|\b(?:احسب|كام يساوي|كم يساوي)\b", re.IGNORECASE)
+ARITHMETIC_TAIL = (
+    "\nالسؤال ده حسابي: نادي أداة calculate الأول، واكتب الناتج اللي رجع من الأداة بالظبط. "
+    "ممنوع تحسب في دماغك."
+)
+
+
+def _needs_calculator(message: str) -> bool:
+    return bool(ARITHMETIC.search(message or ""))
+
+
 def _is_owner_question(message: str) -> bool:
     return bool(OWNER_TOPIC.search(message or ""))
 
@@ -592,7 +603,7 @@ class handler(BaseHTTPRequestHandler):
                     tools=registry,
                     history=(stored_history or history) if carry else None,
                     base=base,
-                    extra=_knowledge_block(message),
+                    extra=_knowledge_block(message) + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
                     owner=_is_owner_question(message),
                 )
                 if _contaminated(getattr(result, "text", "") or "", _is_owner_question(message)):
@@ -627,6 +638,7 @@ class handler(BaseHTTPRequestHandler):
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
                         "model": model_used,
+                        "usage": getattr(result, "usage", {}) or {},
                         "provider": settings.provider,
                         "seconds": round(time.time() - started, 2),
                     }
@@ -779,7 +791,7 @@ class handler(BaseHTTPRequestHandler):
                 tools=registry,
                 history=(stored_history or history) if _looks_like_followup(message) else None,
                 base=base,
-                extra=_knowledge_block(message),
+                extra=_knowledge_block(message) + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
                 owner=_is_owner_question(message),
             )
         except ConfigError as exc:
@@ -828,6 +840,7 @@ class handler(BaseHTTPRequestHandler):
                 "tools": result.tool_calls,
                 "steps": result.steps,
                 "stopped": result.stopped_reason,
+                "usage": getattr(result, "usage", {}) or {},
                 "provider": settings.provider,
                 "model": model_used,
                 "seconds": round(time.time() - started, 2),
