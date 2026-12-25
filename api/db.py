@@ -117,7 +117,7 @@ def cache_get(key: str) -> dict | None:
     import json
 
     rows = _query(
-        "select content, meta from agent.messages where session_id = %s and role = 'cache' "
+        "select content, meta from agent.messages where session_id = %s and role = 'assistant' "
         "and created_at > now() - interval '24 hours' order by created_at desc limit 1",
         (session_uuid(CACHE_NS + key),),
         fetch=True,
@@ -142,8 +142,8 @@ def cache_put(key: str, question: str, answer: str, model: str) -> None:
     if sid is None:
         return
     _query(
-        "insert into agent.messages (session_id, role, content, meta) values (%s, 'cache', %s, %s)",
-        (sid, answer[:4000], json.dumps({"model": model, "question": question[:300]}, ensure_ascii=False)),
+        "insert into agent.messages (session_id, role, content, meta) values (%s, 'assistant', %s, %s)",
+        (sid, answer[:4000], json.dumps({"cache": True, "model": model, "question": question[:300]}, ensure_ascii=False)),
     )
 
 
