@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 160" width="620" height="160" role="img" aria-label="وكيل ذكاء اصطناعي">
 <defs><linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c3ae"/><stop offset="1" stop-color="#12897c"/></linearGradient><linearGradient id="navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2138"/><stop offset="1" stop-color="#071322"/></linearGradient></defs>
-<g transform="translate(20,20) scale(1.875)">
+<rect width="620" height="160" rx="24" fill="#0a1119"/>
+<g transform="translate(24,20) scale(1.875)">
   <rect width="64" height="64" rx="14" fill="url(#navy)"/>
   <rect x="13.62" y="13.62" width="36.77" height="36.77" fill="url(#teal)"/><rect x="13.62" y="13.62" width="36.77" height="36.77" fill="url(#teal)" transform="rotate(45 32 32)"/><rect x="19.4" y="19.4" width="25.2" height="25.2" fill="#071322" transform="rotate(45 32 32)"/><circle cx="32" cy="32" r="5.4" fill="url(#teal)"/>
 </g>
-<text x="600" y="76" text-anchor="end" font-family="'Segoe UI','Noto Kufi Arabic',Tahoma,sans-serif" font-size="36" font-weight="700" fill="#eaf4f7">وكيل ذكاء اصطناعي</text>
-<text x="600" y="112" text-anchor="end" font-family="'Segoe UI','Noto Kufi Arabic',Tahoma,sans-serif" font-size="18" fill="#93b4c6">حلقة agent حقيقية + أدوات + ذاكرة</text>
+<text x="596" y="74" text-anchor="end" font-family="'Segoe UI','Noto Kufi Arabic',Tahoma,sans-serif" font-size="36" font-weight="700" fill="#eaf4f7">وكيل ذكاء اصطناعي</text>
+<text x="596" y="112" text-anchor="end" font-family="'Segoe UI','Noto Kufi Arabic',Tahoma,sans-serif" font-size="18" fill="#93b4c6">حلقة agent حقيقية + أدوات + ذاكرة</text>
 </svg>
