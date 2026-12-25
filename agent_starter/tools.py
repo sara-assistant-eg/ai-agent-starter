@@ -672,10 +672,12 @@ def build_default_registry() -> ToolRegistry:
             return None
 
         chosen = pick(search(query))
-        if not chosen:
-            bare = _bare_subject(query)
-            if bare and bare != query:
-                chosen = pick(search(bare))
+        bare = _bare_subject(query)
+        if not chosen and bare and bare != query:
+            chosen = pick(search(bare))
+        if not chosen and bare:
+            # «الأيام» lands on a disambiguation page; «الأيام كتاب» lands on the book.
+            chosen = pick(search(f"{bare} كتاب"))
         if chosen:
             body = extract_of(chosen)
             return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
