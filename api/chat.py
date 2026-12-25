@@ -176,6 +176,14 @@ def _strip_fake_source(text: str, used_tool: bool) -> str:
 OWNER_MARK = re.compile(r"مصطف[ىي]|mostafa|الوكيل", re.IGNORECASE)
 
 
+def _final_answer(result, message: str) -> str:
+    """One place for every answer-side rule, in order."""
+    used_tool = bool(getattr(result, "tool_calls", None))
+    text = _strip_fake_source(_answer_text(result), used_tool)
+    text = _lookup_guard(text, message, used_tool, _is_owner_question(message))
+    return _owner_guard(text, _is_owner_question(message))
+
+
 def _owner_guard(text: str, owner: bool) -> str:
     """A question about him must not be answered from a page about someone else."""
     if not owner or not text:
@@ -405,7 +413,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v16"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v17"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -780,7 +788,7 @@ class handler(BaseHTTPRequestHandler):
                     store.add_message(
                         session,
                         "assistant",
-                        _answer_text(result),
+                        _final_answer(result, message),
                         {
                             "model": model_used,
                             "steps": result.steps,
@@ -790,16 +798,7 @@ class handler(BaseHTTPRequestHandler):
                 emit(
                     {
                         "type": "answer",
-                        "answer": _owner_guard(
-                    _strip_fake_source(_answer_text(result), bool(result.tool_calls)),
-                    _is_owner_question(message),
-                )
-                if False else _lookup_guard(
-                    _strip_fake_source(_answer_text(result), bool(result.tool_calls)),
-                    message,
-                    bool(result.tool_calls),
-                    _is_owner_question(message),
-                ),
+                        "answer": _final_answer(result, message),
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
                         "model": model_used,
@@ -1006,7 +1005,7 @@ class handler(BaseHTTPRequestHandler):
             store.add_message(
                 session,
                 "assistant",
-                _answer_text(result),
+                _final_answer(result, message),
                 {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
             )
             if cache_key and result.stopped_reason == "done":
