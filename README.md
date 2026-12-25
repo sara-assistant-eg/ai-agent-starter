@@ -284,7 +284,7 @@ ruff check .
 
 ## الترخيص
 
-MIT — استخدمه، عدّل فيه، وابنِ عليه.
+Copyright 2026 Mostafa Naeam. Licensed under the [Apache License, Version 2.0](LICENSE).
 
 ## Migration to run once (rate limiting)
 
