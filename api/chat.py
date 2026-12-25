@@ -287,13 +287,20 @@ def _run_agent(settings, message: str, session: str, tools=None, history=None, b
     last: BaseException | None = None
     for name in _model_chain(settings):
         settings.model = name
-        try:
-            return _make_agent(settings, tools, base, extra).run(
-                message, session_id=session, history=history
-            ), name
-        except AgentError as exc:
-            last = exc
-            _log_error(f"model {name}", exc)
+        for attempt in (1, 2):
+            try:
+                return _make_agent(settings, tools, base, extra).run(
+                    message, session_id=session, history=history
+                ), name
+            except AgentError as exc:
+                last = exc
+                _log_error(f"model {name} attempt {attempt}", exc)
+                text = str(exc).lower()
+                # a per-minute cap clears in seconds: wait once and retry the same model
+                if attempt == 1 and any(m in text for m in ("429", "rate limit", "rate_limit")):
+                    time.sleep(3)
+                    continue
+                break
     raise last if last is not None else AgentError("no model configured")
 
 
