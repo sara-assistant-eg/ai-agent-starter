@@ -5,3 +5,4 @@ python-dotenv>=1.0
 pydantic>=2.6
 requests>=2.31
 tzdata>=2024.1
+psycopg2-binary>=2.9

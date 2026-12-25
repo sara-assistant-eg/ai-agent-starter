@@ -8,12 +8,20 @@
     "api/img.py": {
       "maxDuration": 20,
       "includeFiles": "agent_starter/**"
+    },
+    "api/admin.py": {
+      "maxDuration": 20,
+      "includeFiles": "agent_starter/**"
     }
   },
   "rewrites": [
     {
       "source": "/",
       "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/api/admin"
     }
   ]
 }

@@ -136,6 +136,40 @@ def _rate_ok(ip: str) -> bool:
     return True
 
 
+OWNER_TOPIC = re.compile(
+    r"مصطف[ىي]|نعيم|mostafa|naeam|abdelnaeam|الوكيل ده|الوكيل دا|مشاريع|بيشتغل|"
+    r"code journey|najat|maktabti|lifecode|deen journal",
+    re.IGNORECASE,
+)
+
+
+def _db():
+    """The storage module, or None when this deployment has no database."""
+    try:
+        import db  # lives next to this file; Vercel puts api/ on the path
+    except Exception:  # noqa: BLE001
+        return None
+    return db if db.enabled() else None
+
+
+def _knowledge_block(message: str) -> str:
+    """Relevant rows from the knowledge table, with their sources, for owner questions."""
+    if not OWNER_TOPIC.search(message or ""):
+        return ""
+    store = _db()
+    if store is None:
+        return ""
+    hits = store.search_knowledge(message, 4)
+    if not hits:
+        return ""
+    lines = ["\nمعرفة من قاعدة البيانات (استخدمها واذكر مصدرها في سطر واحد):"]
+    for hit in hits:
+        snippet = " ".join((hit.get("content") or "").split())[:600]
+        title = hit.get("title") or hit.get("source_url")
+        lines.append(f"- {title} — {hit.get('source_url')}: {snippet}")
+    return "\n".join(lines)
+
+
 def _history_of(data: dict) -> list[dict]:
     """The browser replays its own transcript; keep only plain user/assistant text."""
     raw = data.get("history")
@@ -190,12 +224,12 @@ def _system_prompt(base: str) -> str:
     return WEB_SYSTEM_PROMPT.replace("{BASE}", base.rstrip("/"))
 
 
-def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app"):
+def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app", extra: str = ""):
     from agent_starter.agent import build_agent
     from agent_starter.memory import SQLiteMemory
 
     agent = build_agent(settings, tools=tools, memory=SQLiteMemory(settings.memory_path))
-    agent.system_prompt = _system_prompt(base)
+    agent.system_prompt = _system_prompt(base) + (extra or "")
     return agent
 
 
@@ -209,7 +243,7 @@ def _model_chain(settings) -> list[str]:
     return chain
 
 
-def _run_agent(settings, message: str, session: str, tools=None, history=None, base=""):
+def _run_agent(settings, message: str, session: str, tools=None, history=None, base="", extra=""):
     """Run the agent, moving to the next model when one refuses (daily cap, outage).
 
     Groq's free tier caps requests per model per day, so the second model is
@@ -222,7 +256,9 @@ def _run_agent(settings, message: str, session: str, tools=None, history=None, b
     for name in _model_chain(settings):
         settings.model = name
         try:
-            return _make_agent(settings, tools, base).run(message, session_id=session, history=history), name
+            return _make_agent(settings, tools, base, extra).run(
+                message, session_id=session, history=history
+            ), name
         except AgentError as exc:
             last = exc
             _log_error(f"model {name}", exc)
@@ -276,9 +312,34 @@ class handler(BaseHTTPRequestHandler):
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(), emit)
+
+                store = _db()
+                stored_history = None
+                if store is not None:
+                    stored_history = store.history(session, 12) or None
+                    store.add_message(session, "user", message)
+                    store.prune(7)
+
                 result, model_used = _run_agent(
-                    settings, message, session, tools=registry, history=history, base=base
+                    settings,
+                    message,
+                    session,
+                    tools=registry,
+                    history=stored_history or history,
+                    base=base,
+                    extra=_knowledge_block(message),
                 )
+                if store is not None:
+                    store.add_message(
+                        session,
+                        "assistant",
+                        _answer_text(result),
+                        {
+                            "model": model_used,
+                            "steps": result.steps,
+                            "stopped": result.stopped_reason,
+                        },
+                    )
                 emit(
                     {
                         "type": "answer",
@@ -378,10 +439,24 @@ class handler(BaseHTTPRequestHandler):
             self._stream(message, session, started, history=history, base=base)
             return
 
+        store = _db()
+        stored_history = None
+        if store is not None:
+            stored_history = store.history(session, 12) or None
+            store.add_message(session, "user", message)
+            store.prune(7)
+
         try:
             settings = Settings.from_env()
             settings.memory_path = _memory_path()
-            result, model_used = _run_agent(settings, message, session, history=history, base=base)
+            result, model_used = _run_agent(
+                settings,
+                message,
+                session,
+                history=stored_history or history,
+                base=base,
+                extra=_knowledge_block(message),
+            )
         except ConfigError as exc:
             _log_error("config", exc)
             self._send(500, {"error": GENERIC_MESSAGE})
@@ -394,6 +469,14 @@ class handler(BaseHTTPRequestHandler):
             _log_error("unexpected", exc)
             self._send(500, {"error": GENERIC_MESSAGE})
             return
+
+        if store is not None:
+            store.add_message(
+                session,
+                "assistant",
+                _answer_text(result),
+                {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
+            )
 
         self._send(
             200,
