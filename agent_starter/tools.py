@@ -621,6 +621,8 @@ def build_default_registry() -> ToolRegistry:
             return str(int(value))
         return f"{value:.10g}"
 
+    wiki_calls = {"n": 0}
+
     @registry.tool(
         "wikipedia_summary",
         "Look up a topic on Wikipedia and return the first paragraph. Free, no API key.",
@@ -633,7 +635,6 @@ def build_default_registry() -> ToolRegistry:
             "required": ["query"],
         },
     )
-    wiki_calls = {"n": 0}
 
     def wikipedia_summary(query: str, lang: str = "ar") -> str:
         import requests
