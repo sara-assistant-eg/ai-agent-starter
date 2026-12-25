@@ -684,12 +684,13 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
             return None
 
         chosen = pick(search(query))
-        bare = _bare_subject(query)
-        if not chosen and bare and bare != query:
-            chosen = pick(search(bare))
-        if not chosen and bare:
+        # Fall back to the subject the user actually named, not the model's guess.
+        anchor_bare = _bare_subject(anchor) or anchor
+        if not chosen and anchor_bare != query:
+            chosen = pick(search(anchor_bare))
+        if not chosen and anchor_bare:
             # «الأيام» lands on a disambiguation page; «الأيام كتاب» lands on the book.
-            chosen = pick(search(f"{bare} كتاب"))
+            chosen = pick(search(f"{anchor_bare} كتاب"))
         if chosen:
             body = extract_of(chosen)
             return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
