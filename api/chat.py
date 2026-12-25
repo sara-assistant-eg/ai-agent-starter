@@ -112,6 +112,29 @@ STRICT_TAIL = (
 CONTAMINATION = re.compile(r"mostafa|مصطف[ىي]\s*نعيم|mostafa-naeam\.vercel\.app|قريت الملف من الموقع", re.IGNORECASE)
 
 
+FOLLOWUP_CUES = (
+    "طب", "وكمان", "كمان", "ليه", "ازاي", "إزاي", "امتى", "إمتى", "فين", "هو", "هي",
+    "ده", "دي", "دا", "كرر", "تاني", "نفس", "وضح", "اشرح", "مثال", "أكتر", "اكتر",
+    "طيب", "عنها", "عنه", "عنهم", "بتاعه", "بتاعها", "ولا", "قصدك", "بعد كده",
+)
+
+
+def _looks_like_followup(message: str) -> bool:
+    """Only a real follow-up gets the previous turns.
+
+    A fresh question with old turns in front of it is what made the model repeat
+    the previous answer, so an unrelated question starts from a clean slate.
+    """
+    text = (message or "").strip()
+    if not text:
+        return False
+    first = text.split()[0].strip("؟?!.،")
+    if first in FOLLOWUP_CUES:
+        return True
+    words = text.split()
+    return len(words) <= 3 and any(cue in words for cue in FOLLOWUP_CUES)
+
+
 def _contaminated(text: str, owner: bool) -> bool:
     """A general question must never come back with the owner's bio or his site."""
     if owner or not text:
@@ -416,13 +439,14 @@ class handler(BaseHTTPRequestHandler):
                     stored_history = store.history(session, 12) or None
                     store.add_message(session, "user", message)
                     store.prune(7)
+                carry = _looks_like_followup(message)
 
                 result, model_used = _run_agent(
                     settings,
                     message,
                     session,
                     tools=registry,
-                    history=stored_history or history,
+                    history=(stored_history or history) if carry else None,
                     base=base,
                     extra=_knowledge_block(message),
                     owner=_is_owner_question(message),
@@ -569,7 +593,7 @@ class handler(BaseHTTPRequestHandler):
                 message,
                 session,
                 tools=registry,
-                history=stored_history or history,
+                history=(stored_history or history) if _looks_like_followup(message) else None,
                 base=base,
                 extra=_knowledge_block(message),
                 owner=_is_owner_question(message),
