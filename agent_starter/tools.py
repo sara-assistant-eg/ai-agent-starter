@@ -582,7 +582,7 @@ def _same_subject(query: str, page_title: str) -> bool:
     return (
         asked.issubset(found)
         and len(asked) <= 2
-        and len(found) <= 3
+        and len(found) <= 4
         and not (extra & WORK_ADJECTIVES)
     )
 
