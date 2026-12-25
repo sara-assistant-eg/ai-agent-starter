@@ -152,6 +152,32 @@ def _db():
     return db if db.enabled() else None
 
 
+ARABIC_HINTS = {
+    "مشاريع": "projects",
+    "مشروع": "projects",
+    "مهارات": "skills",
+    "خبرة": "experience",
+    "تواصل": "contact",
+    "تدريب": "mentoring",
+    "تعليم": "teaching courses",
+    "شغل": "work",
+    "بورتفوليو": "portfolio",
+    "مدونة": "blog",
+    "مقال": "blog post",
+    "محاضرة": "speaking talks",
+    "كورس": "courses",
+    "بايثون": "python",
+    "رياكت": "react",
+    "انجولار": "angular",
+}
+
+
+def _search_terms(message: str) -> str:
+    """Arabic questions, English content: search with the English keywords."""
+    words = [ARABIC_HINTS[w] for w in ARABIC_HINTS if w in (message or "")]
+    return " ".join(dict.fromkeys(words)) if words else (message or "")
+
+
 def _knowledge_block(message: str) -> str:
     """Relevant rows from the knowledge table, with their sources, for owner questions."""
     if not OWNER_TOPIC.search(message or ""):
@@ -159,10 +185,12 @@ def _knowledge_block(message: str) -> str:
     store = _db()
     if store is None:
         return ""
-    hits = store.search_knowledge(message, 4)
+    hits = store.search_knowledge(_search_terms(message), 4)
+    if not hits:
+        hits = store.search_knowledge("mostafa naeam", 2)
     if not hits:
         return ""
-    lines = ["\nمعرفة من قاعدة البيانات (استخدمها واذكر مصدرها في سطر واحد):"]
+    lines = ["\nمعرفة من قاعدة البيانات — استخدمها واذكر المصدر (اللينك) في آخر سطر:"]
     for hit in hits:
         snippet = " ".join((hit.get("content") or "").split())[:600]
         title = hit.get("title") or hit.get("source_url")
