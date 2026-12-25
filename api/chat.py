@@ -218,6 +218,31 @@ def _strip_fake_source(text: str, used_tool: bool) -> str:
 OWNER_MARK = re.compile(r"مصطف[ىي]|mostafa|الوكيل", re.IGNORECASE)
 
 
+def _with_source(text: str, title: str) -> str:
+    """The page the answer came from is not optional."""
+    if not title:
+        return text
+    if "المصدر" in (text or ""):
+        return text
+    return (text.rstrip() + f"\nالمصدر: {title}").strip()
+
+
+def _first_sentences(extract: str, limit: int = 220) -> str:
+    clean = " ".join((extract or "").split())
+    return clean[:limit].rsplit(" ", 1)[0] + "…" if len(clean) > limit else clean
+
+
+def _answer_with_evidence(result, message: str, title: str = "", extract: str = "") -> str:
+    """The answer the visitor sees, with the page it came from attached."""
+    text = _final_answer(result, message, bool(title))
+    if not title:
+        return text
+    if not text or text in (EMPTY_ANSWER, STEP_ANSWER, UNVERIFIED):
+        # The model produced nothing usable: answer from the evidence itself.
+        return _with_source(_first_sentences(extract), title)
+    return _with_source(text, title)
+
+
 def _final_answer(result, message: str, evidence: bool = False) -> str:
     """One place for every answer-side rule, in order."""
     used_tool = bool(getattr(result, "tool_calls", None)) or evidence
@@ -455,7 +480,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v21"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v22"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -770,6 +795,7 @@ class handler(BaseHTTPRequestHandler):
                 registry = StreamingTools(default_registry(message), emit, owner=_is_owner_question(message))
 
                 evidence_block = ""
+                evidence_title = evidence_extract = ""
                 identity = _identity_subject(message)
                 if identity:
                     found = _server_lookup(message, identity)
@@ -783,6 +809,7 @@ class handler(BaseHTTPRequestHandler):
                               "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
                         return
                     evidence_block = EVIDENCE.format(title=found[0], extract=found[1])
+                    evidence_title, evidence_extract = found
 
                 expression = _arithmetic_only(message)
                 if expression:
@@ -840,12 +867,12 @@ class handler(BaseHTTPRequestHandler):
                         owner=False,
                     )
                 if store is not None and cache_key and result.stopped_reason == "done":
-                    store.cache_put(cache_key, message, _final_answer(result, message, bool(evidence_block)), model_used)
+                    store.cache_put(cache_key, message, _answer_with_evidence(result, message, evidence_title, evidence_extract), model_used)
                 if store is not None:
                     store.add_message(
                         session,
                         "assistant",
-                        _final_answer(result, message, bool(evidence_block)),
+                        _answer_with_evidence(result, message, evidence_title, evidence_extract),
                         {
                             "model": model_used,
                             "steps": result.steps,
@@ -855,7 +882,7 @@ class handler(BaseHTTPRequestHandler):
                 emit(
                     {
                         "type": "answer",
-                        "answer": _final_answer(result, message, bool(evidence_block)),
+                        "answer": _answer_with_evidence(result, message, evidence_title, evidence_extract),
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
                         "model": model_used,
@@ -989,6 +1016,7 @@ class handler(BaseHTTPRequestHandler):
             store.prune(7)
 
         evidence_block = ""
+        evidence_title = evidence_extract = ""
         identity = _identity_subject(message)
         if identity:
             found = _server_lookup(message, identity)
@@ -1002,6 +1030,7 @@ class handler(BaseHTTPRequestHandler):
                                  "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
                 return
             evidence_block = EVIDENCE.format(title=found[0], extract=found[1])
+            evidence_title, evidence_extract = found
 
         expression = _arithmetic_only(message)
         if expression:
@@ -1077,16 +1106,16 @@ class handler(BaseHTTPRequestHandler):
             store.add_message(
                 session,
                 "assistant",
-                _final_answer(result, message, bool(evidence_block)),
+                _answer_with_evidence(result, message, evidence_title, evidence_extract),
                 {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
             )
             if cache_key and result.stopped_reason == "done":
-                store.cache_put(cache_key, message, _final_answer(result, message, bool(evidence_block)), model_used)
+                store.cache_put(cache_key, message, _answer_with_evidence(result, message, evidence_title, evidence_extract), model_used)
 
         self._send(
             200,
             {
-                "answer": _final_answer(result, message, bool(evidence_block)),
+                "answer": _answer_with_evidence(result, message, evidence_title, evidence_extract),
                 "tools": result.tool_calls,
                 "steps": result.steps,
                 "stopped": result.stopped_reason,

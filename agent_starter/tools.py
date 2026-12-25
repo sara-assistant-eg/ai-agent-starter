@@ -581,8 +581,8 @@ def _same_subject(query: str, page_title: str) -> bool:
     # but an adjective on a work makes it a different work («الأيام الماضية»).
     return (
         asked.issubset(found)
-        and len(asked) == 1
-        and len(found) == 2
+        and len(asked) <= 2
+        and len(found) <= 3
         and not (extra & WORK_ADJECTIVES)
     )
 
