@@ -622,10 +622,11 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
         return f"{value:.10g}"
 
     wiki_calls = {"n": 0}
+    wiki_cache: dict[str, str] = {}
 
     @registry.tool(
         "wikipedia_summary",
-        "Look up a topic on Wikipedia and return the first paragraph. Free, no API key.",
+        "Look up a topic on Wikipedia and return the page title and its first paragraph.",
         {
             "type": "object",
             "properties": {
@@ -635,45 +636,48 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
             "required": ["query"],
         },
     )
-
     def wikipedia_summary(query: str, lang: str = "ar") -> str:
         import requests
 
         wiki_calls["n"] += 1
-        if wiki_calls["n"] > 3:
+        if wiki_calls["n"] > 2:
             return (
                 "ERROR: you already have a Wikipedia result for this question. "
                 "Answer from it now, or say you are not sure. Do not look it up again."
             )
 
-        headers = {"User-Agent": "ai-agent-starter/0.1 (learning project)"}
+        headers = {"User-Agent": "ai-agent-starter/0.1 (learning project; contact: site owner)"}
+        anchor = (user_message or "").strip() or query
+
+        def get(url: str, params: dict):
+            key = url + repr(sorted(params.items()))
+            if key in wiki_cache:
+                return wiki_cache[key]
+            try:
+                response = requests.get(url, params=params, headers=headers, timeout=15)
+                response.raise_for_status()
+                data = response.json()
+            except Exception as exc:  # noqa: BLE001 - Wikipedia rate limits and outages are normal
+                return {"__error__": str(exc)[:120]}
+            wiki_cache[key] = data
+            return data
 
         def search(term: str) -> list[str]:
-            found = requests.get(
+            data = get(
                 f"https://{lang}.wikipedia.org/w/api.php",
-                params={
-                    "action": "query",
-                    "list": "search",
-                    "srsearch": term,
-                    "srlimit": 5,
-                    "format": "json",
-                },
-                headers=headers,
-                timeout=20,
+                {"action": "query", "list": "search", "srsearch": term, "srlimit": 4, "format": "json"},
             )
-            found.raise_for_status()
-            return [hit["title"] for hit in found.json().get("query", {}).get("search", [])]
+            if "__error__" in data:
+                return []
+            return [hit["title"] for hit in data.get("query", {}).get("search", [])]
 
         def extract_of(page_title: str) -> str:
-            page = requests.get(
-                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(page_title)}",
-                headers=headers,
-                timeout=20,
+            data = get(
+                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(page_title)}", {}
             )
-            page.raise_for_status()
-            return page.json().get("extract") or "(no summary)"
-
-        anchor = (user_message or "").strip() or query
+            if "__error__" in data:
+                return ""
+            return data.get("extract") or "(no summary)"
 
         def pick(titles: list[str]) -> str | None:
             for candidate in titles:
@@ -684,27 +688,22 @@ def build_default_registry(user_message: str = "") -> ToolRegistry:
             return None
 
         chosen = pick(search(query))
-        # Fall back to the subject the user actually named, not the model's guess.
-        anchor_bare = _bare_subject(anchor) or anchor
-        if not chosen and anchor_bare != query:
-            chosen = pick(search(anchor_bare))
-        if not chosen and anchor_bare:
-            # «الأيام» lands on a disambiguation page; «الأيام كتاب» lands on the book.
-            chosen = pick(search(f"{anchor_bare} كتاب"))
+        if not chosen:
+            # One retry, anchored on the subject the user actually named.
+            bare = _bare_subject(anchor) or anchor
+            if bare and bare != query:
+                chosen = pick(search(f"{bare} كتاب"))
         if chosen:
-            body = extract_of(chosen)
-            return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
+            return f"PAGE: {chosen}\nEXTRACT: {extract_of(chosen)}"[:1500]
 
-        # Nothing matched: hand back the best candidate but mark it unverified, so
-        # the agent says it is not sure instead of answering from the wrong page.
         fallback = next((t for t in search(query) if not _is_disambiguation(t)), None)
         if not fallback:
-            return f"No Wikipedia article found for {query!r} in {lang}."
+            return (
+                "ERROR: ويكيبيديا مش بترد دلوقتي. قول إنك مش قادر تتأكد من المعلومة دلوقتي."
+            )
         return (
-            f"MISMATCH: the user asked about {anchor!r}, and the page for {query!r} resolves to "
-            f"{fallback!r}, which is not that subject. Do not state facts from it. "
-            "If you can, search again for the work or person the user actually named; "
-            "otherwise say you are not sure.\n"
+            f"MISMATCH: the user asked about {anchor!r}, and {query!r} resolves to {fallback!r}, "
+            "which is not that subject. Do not state facts from it. Say you are not sure.\n"
             f"PAGE: {fallback}\nEXTRACT: {extract_of(fallback)}"
         )[:1500]
 
