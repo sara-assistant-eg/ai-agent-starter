@@ -544,6 +544,11 @@ GENERIC_TITLE_WORDS = {
 }
 
 
+def _is_disambiguation(title: str) -> bool:
+    low = (title or "").lower()
+    return "توضيح" in low or "disambiguation" in low or "(توضيح)" in low
+
+
 def _same_subject(query: str, page_title: str) -> bool:
     """Does the page Wikipedia picked actually match what was asked about?
 
@@ -633,22 +638,21 @@ def build_default_registry() -> ToolRegistry:
 
         headers = {"User-Agent": "ai-agent-starter/0.1 (learning project)"}
 
-        def search(term: str) -> str | None:
+        def search(term: str) -> list[str]:
             found = requests.get(
                 f"https://{lang}.wikipedia.org/w/api.php",
                 params={
                     "action": "query",
                     "list": "search",
                     "srsearch": term,
-                    "srlimit": 1,
+                    "srlimit": 5,
                     "format": "json",
                 },
                 headers=headers,
                 timeout=20,
             )
             found.raise_for_status()
-            hits = found.json().get("query", {}).get("search", [])
-            return hits[0]["title"] if hits else None
+            return [hit["title"] for hit in found.json().get("query", {}).get("search", [])]
 
         def extract_of(page_title: str) -> str:
             page = requests.get(
@@ -659,29 +663,33 @@ def build_default_registry() -> ToolRegistry:
             page.raise_for_status()
             return page.json().get("extract") or "(no summary)"
 
-        first = search(query)
-        if not first:
-            return f"No Wikipedia article found for {query!r} in {lang}."
-        chosen, verdict = first, _same_subject(query, first)
-        if not verdict:
-            # A similar title can be a different book, person or place. Try the bare
-            # subject before trusting the first hit.
+        def pick(titles: list[str]) -> str | None:
+            for candidate in titles:
+                if _is_disambiguation(candidate):
+                    continue
+                if _same_subject(query, candidate):
+                    return candidate
+            return None
+
+        chosen = pick(search(query))
+        if not chosen:
             bare = _bare_subject(query)
             if bare and bare != query:
-                second = search(bare)
-                if second and _same_subject(query, second):
-                    chosen, verdict = second, True
-                elif second:
-                    chosen = second
-        body = extract_of(chosen)
-        if not verdict:
-            return (
-                f"MISMATCH: asked about {query!r} but Wikipedia resolved to {chosen!r}. "
-                "This page is probably a different subject: do not state facts from it. "
-                "Say you are not sure, or ask which one they mean.\n"
-                f"PAGE: {chosen}\nEXTRACT: {body}"
-            )[:1500]
-        return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
+                chosen = pick(search(bare))
+        if chosen:
+            body = extract_of(chosen)
+            return f"PAGE: {chosen}\nEXTRACT: {body}"[:1500]
+
+        # Nothing matched: hand back the best candidate but mark it unverified, so
+        # the agent says it is not sure instead of answering from the wrong page.
+        fallback = next((t for t in search(query) if not _is_disambiguation(t)), None)
+        if not fallback:
+            return f"No Wikipedia article found for {query!r} in {lang}."
+        return (
+            f"MISMATCH: asked about {query!r} but Wikipedia's best match is {fallback!r}, "
+            "which looks like a different subject. Do not state facts from it: say you are not sure.\n"
+            f"PAGE: {fallback}\nEXTRACT: {extract_of(fallback)}"
+        )[:1500]
 
     @registry.tool(
         "read_data_file",
