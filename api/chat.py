@@ -464,6 +464,9 @@ def _run_agent(settings, message: str, session: str, tools=None, history=None, b
                 last = exc
                 status = _status_of(exc)
                 _log_error(f"{target.provider}/{target.model} attempt {attempt + 1} status {status}", exc)
+                daily = "per day" in str(exc).lower() or "rpd" in str(exc).lower()
+                if daily:
+                    break  # a daily cap will not clear in seconds: next provider
                 if status in RETRY_STATUSES and attempt < len(RETRY_DELAYS):
                     wait = min(_retry_hint(exc) or RETRY_DELAYS[attempt], 8.0)
                     if time.time() + wait > deadline:
