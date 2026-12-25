@@ -1,0 +1,38 @@
+# Mostafa Naeam
+
+> Frontend-focused MEAN Stack developer and technical instructor based in Aswan, Egypt. He builds web applications end to end — React and Next.js on the front end, Node.js with MongoDB or Supabase on the back end — and teaches and trains people in programming. His main project is Code Journey Platform, an Arabic-first tech education ecosystem.
+
+Also written as Mostafa Abdelnaeam.
+
+## Links
+
+- [Portfolio](https://mostafa-naeam.vercel.app/): his personal site, with the project showcase and a "journey" section on how he got here.
+- [GitHub](https://github.com/Mostafanaeam): 96 public repositories, course material, exercises and experiments, mostly in JavaScript, TypeScript and Python.
+- [LinkedIn](https://www.linkedin.com/in/mostafanaeam/): professional profile.
+
+## Main project
+
+- Code Journey Platform: an Arabic-first tech education ecosystem — learning paths and practice for people learning to code in Arabic.
+
+## Other projects
+
+- Najat: a life-organiser web app.
+- Maktabti: a personal e-library with an in-browser reader.
+- Deen Journal: a journaling project.
+- LifeCode: a learning project.
+- Portfolio: his personal site and project showcase, listed above.
+
+## Skills
+
+- React
+- Modern JavaScript / ES6
+- Next.js
+- Node.js
+- MongoDB
+- Supabase
+- Tailwind CSS
+
+## Notes
+
+- Facts on this page come from Mostafa Naeam and describe public work only. No contact details, addresses or private information are published here.
+- This file is the canonical short summary for language models. For detail, prefer the portfolio and GitHub links above.

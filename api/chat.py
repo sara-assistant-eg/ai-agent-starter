@@ -57,6 +57,9 @@ WEB_SYSTEM_PROMPT = (
     "  المهارات: React، JavaScript الحديث/ES6، Next.js، Node.js، MongoDB، Supabase، Tailwind CSS.\n"
     "  اللينكات: https://mostafa-naeam.vercel.app و https://github.com/mostafanaeam و "
     "https://www.linkedin.com/in/mostafa-naeam\n"
+    "  لو سألوك عن مصطفى أو عن الوكيل ده، جرّب الأول fetch_url على "
+    "{BASE}/llms.txt وقول إنك قريت الملف من الموقع، وجاوب منه. "
+    "لو فشل، استخدم https://github.com/mostafanaeam، ولو فشل برضه جاوب من الـ OWNER PROFILE.\n"
     "  لو سألوك «مين اللي عملك؟» أو «مين مصطفى نعيم؟» أو «بيشتغل إيه؟» جاوب من الكلام ده في ٢-٣ سطور "
     "بصيغة الغائب («الوكيل ده بناه مصطفى نعيم…»)، متقولش «أنا مصطفى». ممكن تستخدم fetch_url على البورتفوليو "
     "أو GitHub لتفاصيل أكتر — البورتفوليو موقع JavaScript فممكن ميجيبش كلام، وقتها استخدم GitHub. "
@@ -174,12 +177,17 @@ class StreamingTools:
 
 
 
-def _make_agent(settings, tools=None):
+def _system_prompt(base: str) -> str:
+    """The prompt names this deployment's own address, so llms.txt resolves on any domain."""
+    return WEB_SYSTEM_PROMPT.replace("{BASE}", base.rstrip("/"))
+
+
+def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app"):
     from agent_starter.agent import build_agent
     from agent_starter.memory import SQLiteMemory
 
     agent = build_agent(settings, tools=tools, memory=SQLiteMemory(settings.memory_path))
-    agent.system_prompt = WEB_SYSTEM_PROMPT
+    agent.system_prompt = _system_prompt(base)
     return agent
 
 
@@ -193,7 +201,7 @@ def _model_chain(settings) -> list[str]:
     return chain
 
 
-def _run_agent(settings, message: str, session: str, tools=None, history=None):
+def _run_agent(settings, message: str, session: str, tools=None, history=None, base=""):
     """Run the agent, moving to the next model when one refuses (daily cap, outage).
 
     Groq's free tier caps requests per model per day, so the second model is
@@ -206,7 +214,7 @@ def _run_agent(settings, message: str, session: str, tools=None, history=None):
     for name in _model_chain(settings):
         settings.model = name
         try:
-            return _make_agent(settings, tools).run(message, session_id=session, history=history), name
+            return _make_agent(settings, tools, base).run(message, session_id=session, history=history), name
         except AgentError as exc:
             last = exc
             _log_error(f"model {name}", exc)
@@ -234,7 +242,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Allow", "GET, POST, OPTIONS")
         self.end_headers()
 
-    def _stream(self, message: str, session: str, started: float, history=None) -> None:
+    def _stream(self, message: str, session: str, started: float, history=None, base="") -> None:
         """Server-sent events: one message per tool call, then the answer."""
         try:
             self.send_response(200)
@@ -260,7 +268,9 @@ class handler(BaseHTTPRequestHandler):
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(), emit)
-                result, model_used = _run_agent(settings, message, session, tools=registry, history=history)
+                result, model_used = _run_agent(
+                    settings, message, session, tools=registry, history=history, base=base
+                )
                 emit(
                     {
                         "type": "answer",
@@ -354,15 +364,16 @@ class handler(BaseHTTPRequestHandler):
             return
 
         history = _history_of(data)
+        base = "https://" + (self.headers.get("host") or "sara-ai-agent.vercel.app")
 
         if data.get("stream"):
-            self._stream(message, session, started, history=history)
+            self._stream(message, session, started, history=history, base=base)
             return
 
         try:
             settings = Settings.from_env()
             settings.memory_path = _memory_path()
-            result, model_used = _run_agent(settings, message, session, history=history)
+            result, model_used = _run_agent(settings, message, session, history=history, base=base)
         except ConfigError as exc:
             _log_error("config", exc)
             self._send(500, {"error": GENERIC_MESSAGE})
