@@ -413,7 +413,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v17"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v18"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -783,7 +783,7 @@ class handler(BaseHTTPRequestHandler):
                         owner=False,
                     )
                 if store is not None and cache_key and result.stopped_reason == "done":
-                    store.cache_put(cache_key, message, _answer_text(result), model_used)
+                    store.cache_put(cache_key, message, _final_answer(result, message), model_used)
                 if store is not None:
                     store.add_message(
                         session,
@@ -1009,15 +1009,12 @@ class handler(BaseHTTPRequestHandler):
                 {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
             )
             if cache_key and result.stopped_reason == "done":
-                store.cache_put(cache_key, message, _answer_text(result), model_used)
+                store.cache_put(cache_key, message, _final_answer(result, message), model_used)
 
         self._send(
             200,
             {
-                "answer": _owner_guard(
-                    _strip_fake_source(_answer_text(result), bool(result.tool_calls)),
-                    _is_owner_question(message),
-                ),
+                "answer": _final_answer(result, message),
                 "tools": result.tool_calls,
                 "steps": result.steps,
                 "stopped": result.stopped_reason,
