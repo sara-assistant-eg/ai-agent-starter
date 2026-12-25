@@ -28,6 +28,9 @@ from agent_starter.agent import DEFAULT_SYSTEM_PROMPT
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+API_DIR = os.path.dirname(os.path.abspath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
 
 WEB_SYSTEM_PROMPT = (
     DEFAULT_SYSTEM_PROMPT
@@ -146,8 +149,9 @@ OWNER_TOPIC = re.compile(
 def _db():
     """The storage module, or None when this deployment has no database."""
     try:
-        import db  # lives next to this file; Vercel puts api/ on the path
-    except Exception:  # noqa: BLE001
+        import db  # lives next to this file
+    except Exception as exc:  # noqa: BLE001
+        print(f"[chat] storage import failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return None
     return db if db.enabled() else None
 
