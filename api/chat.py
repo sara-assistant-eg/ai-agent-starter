@@ -379,6 +379,9 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
+CACHE_VERSION = "v2"  # bump to retire every answer stored under older behaviour
+
+
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
     """Cache only a standalone question: follow-ups depend on the turns before them."""
     if followup or owner:
@@ -391,7 +394,7 @@ def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
         return None
     import hashlib
 
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:40]
+    return hashlib.sha256((CACHE_VERSION + "|" + text).encode("utf-8")).hexdigest()[:40]
 
 
 def _history_of(data: dict) -> list[dict]:
