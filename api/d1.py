@@ -230,7 +230,7 @@ def add_feedback(vote: str, comment: str, question: str, answer: str, model: str
 def feedback_summary(limit: int = 12) -> dict:
     rows = _rows(
         "select content, created_at from messages where role = 'user' "
-        "and json_extract(meta, '$.feedback') = 1 order by created_at desc limit 500"
+        "and content like '{\"vote\"%' order by created_at desc limit 500"
     )
     up = down = 0
     worst = []
