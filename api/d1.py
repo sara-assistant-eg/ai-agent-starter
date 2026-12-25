@@ -5,8 +5,12 @@ is one POST to /accounts/{account}/d1/database/{db}/query. The public functions
 mirror api/db.py exactly, so the chat code does not know which one it is using.
 
 Two rules shape this file:
-  * D1 rejects BEGIN/COMMIT, so a multi-statement write is sent as one SQL string
-    with semicolon-joined statements, which D1 runs as a batch (all or nothing).
+  * D1 rejects BEGIN/COMMIT, and the REST API's parameter shape for
+    semicolon-joined batches is undocumented (it silently wrote nothing when
+    given a list of per-statement arrays). So every write here is ONE statement
+    with ONE parameter list, which D1 runs atomically on its own. Where the
+    Postgres path does an upsert-then-insert, the upsert is issued first as its
+    own statement and the row insert second, exactly like api/db.py.
   * SQLite has no jsonb and no timestamptz: meta is TEXT holding JSON, and times
     are ISO strings from datetime('now').
 """
@@ -40,7 +44,7 @@ def session_uuid(session: str) -> str:
 
 
 def _post(sql: str, params=None):
-    """One request. Multiple statements joined by ';' run as a batch."""
+    """One request, one statement, one flat parameter list."""
     body: dict = {"sql": sql}
     if params is not None:
         body["params"] = params
@@ -85,12 +89,12 @@ def touch_session(session: str) -> str | None:
 def add_message(session: str, role: str, content: str, meta: dict | None = None) -> None:
     if not content or not content.strip():
         return
-    sid = session_uuid(session)
+    sid = touch_session(session)
+    if not sid:
+        return
     _post(
-        "insert into sessions (id, created_at, last_seen) values (?, datetime('now'), datetime('now')) "
-        "on conflict(id) do update set last_seen = datetime('now'); "
         "insert into messages (session_id, role, content, meta) values (?, ?, ?, ?)",
-        [[sid], [sid, role, content[:8000], json.dumps(meta or {}, ensure_ascii=False)]],
+        [sid, role, content[:8000], json.dumps(meta or {}, ensure_ascii=False)],
     )
 
 
@@ -107,10 +111,10 @@ def prune(days: int = 7) -> None:
     cutoff = f"-{max(1, int(days))} days"
     _post(
         "delete from messages where session_id in "
-        "(select id from sessions where last_seen < datetime('now', ?)); "
-        "delete from sessions where last_seen < datetime('now', ?)",
-        [[cutoff], [cutoff]],
+        "(select id from sessions where last_seen < datetime('now', ?))",
+        [cutoff],
     )
+    _post("delete from sessions where last_seen < datetime('now', ?)", [cutoff])
 
 
 # -- knowledge: keyword search, not vectors -------------------------------
@@ -190,20 +194,20 @@ def cache_get(key: str) -> dict | None:
 def cache_put(key: str, question: str, answer: str, model: str) -> None:
     if not answer or not answer.strip():
         return
-    sid = session_uuid(CACHE_NS + key)
+    sid = touch_session(CACHE_NS + key)
+    if not sid:
+        return
     _post(
-        "insert into sessions (id, created_at, last_seen) values (?, datetime('now'), datetime('now')) "
-        "on conflict(id) do update set last_seen = datetime('now'); "
         "insert into messages (session_id, role, content, meta) values (?, 'assistant', ?, ?)",
-        [[sid], [sid, answer[:4000],
-                 json.dumps({"cache": True, "model": model, "question": question[:300]}, ensure_ascii=False)]],
+        [sid, answer[:4000],
+         json.dumps({"cache": True, "model": model, "question": question[:300]}, ensure_ascii=False)],
     )
 
 
 # -- feedback ------------------------------------------------------------
 def add_feedback(vote: str, comment: str, question: str, answer: str, model: str, latency: float) -> None:
     seed = hashlib.sha256((question + "\x00" + answer[:500]).encode("utf-8")).hexdigest()[:32]
-    sid = session_uuid(FEEDBACK_NS + seed)
+    sid = touch_session(FEEDBACK_NS + seed)
     payload = json.dumps({
         "vote": "up" if str(vote).lower() in ("up", "1", "👍", "like") else "down",
         "comment": (comment or "")[:400],
@@ -212,11 +216,11 @@ def add_feedback(vote: str, comment: str, question: str, answer: str, model: str
         "model": model or "",
         "latency": round(float(latency or 0), 2),
     }, ensure_ascii=False)
+    if not sid:
+        return
     _post(
-        "insert into sessions (id, created_at, last_seen) values (?, datetime('now'), datetime('now')) "
-        "on conflict(id) do update set last_seen = datetime('now'); "
         "insert into messages (session_id, role, content, meta) values (?, 'user', ?, ?)",
-        [[sid], [sid, payload, json.dumps({"feedback": True})]],
+        [sid, payload, json.dumps({"feedback": True})],
     )
 
 
