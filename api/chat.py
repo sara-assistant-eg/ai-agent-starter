@@ -379,7 +379,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v5"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v6"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -691,7 +691,7 @@ class handler(BaseHTTPRequestHandler):
 
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
-                registry = StreamingTools(default_registry(), emit, owner=_is_owner_question(message))
+                registry = StreamingTools(default_registry(message), emit, owner=_is_owner_question(message))
 
                 expression = _arithmetic_only(message)
                 if expression:
@@ -925,7 +925,7 @@ class handler(BaseHTTPRequestHandler):
             from agent_starter.tools import default_registry
 
             registry = StreamingTools(
-                default_registry(), lambda event: None, owner=_is_owner_question(message)
+                default_registry(message), lambda event: None, owner=_is_owner_question(message)
             )
             result, model_used = _run_agent(
                 settings,

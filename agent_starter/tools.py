@@ -577,7 +577,7 @@ def _bare_subject(query: str) -> str:
     return " ".join(kept).strip()
 
 
-def build_default_registry() -> ToolRegistry:
+def build_default_registry(user_message: str = "") -> ToolRegistry:
     registry = ToolRegistry()
 
     @registry.tool(
@@ -640,7 +640,7 @@ def build_default_registry() -> ToolRegistry:
         import requests
 
         wiki_calls["n"] += 1
-        if wiki_calls["n"] > 2:
+        if wiki_calls["n"] > 3:
             return (
                 "ERROR: you already have a Wikipedia result for this question. "
                 "Answer from it now, or say you are not sure. Do not look it up again."
@@ -673,11 +673,13 @@ def build_default_registry() -> ToolRegistry:
             page.raise_for_status()
             return page.json().get("extract") or "(no summary)"
 
+        anchor = (user_message or "").strip() or query
+
         def pick(titles: list[str]) -> str | None:
             for candidate in titles:
                 if _is_disambiguation(candidate):
                     continue
-                if _same_subject(query, candidate):
+                if _same_subject(anchor, candidate) and _same_subject(query, candidate):
                     return candidate
             return None
 
@@ -698,8 +700,10 @@ def build_default_registry() -> ToolRegistry:
         if not fallback:
             return f"No Wikipedia article found for {query!r} in {lang}."
         return (
-            f"MISMATCH: asked about {query!r} but Wikipedia's best match is {fallback!r}, "
-            "which looks like a different subject. Do not state facts from it: say you are not sure.\n"
+            f"MISMATCH: the user asked about {anchor!r}, and the page for {query!r} resolves to "
+            f"{fallback!r}, which is not that subject. Do not state facts from it. "
+            "If you can, search again for the work or person the user actually named; "
+            "otherwise say you are not sure.\n"
             f"PAGE: {fallback}\nEXTRACT: {extract_of(fallback)}"
         )[:1500]
 
@@ -757,5 +761,5 @@ def build_default_registry() -> ToolRegistry:
     return registry
 
 
-def default_registry() -> ToolRegistry:
-    return build_default_registry()
+def default_registry(user_message: str = "") -> ToolRegistry:
+    return build_default_registry(user_message)
