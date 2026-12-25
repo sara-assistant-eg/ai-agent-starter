@@ -498,7 +498,7 @@ PROVIDER_PRESETS = (
 
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 RETRY_DELAYS = (2.0, 6.0)
-TURN_BUDGET_SECONDS = 40.0
+TURN_BUDGET_SECONDS = 22.0
 # Models that cannot call tools still answer plain questions as a last resort.
 NO_TOOL_MODELS = {"allam-2-7b"}
 
@@ -578,8 +578,10 @@ def _make_agent_for(target: Target, tools, base: str, extra: str, owner: bool, s
         verbose=False,
         provider=target.provider,
     )
+    from openai import OpenAI
+
     agent = Agent(
-        client=build_client(client_settings),
+        client=OpenAI(api_key=target.api_key, base_url=target.base_url, timeout=16.0, max_retries=0),
         model=target.model,
         tools=usable_tools,
         memory=SQLiteMemory(settings.memory_path),
