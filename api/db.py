@@ -109,6 +109,44 @@ def search_knowledge(query: str, limit: int = 4) -> list[dict[str, Any]]:
     ]
 
 
+CACHE_NS = "cache:"
+
+
+def cache_get(key: str) -> dict | None:
+    """A stored answer for the same normalised question, if it is under 24h old."""
+    import json
+
+    rows = _query(
+        "select content, meta from agent.messages where session_id = %s and role = 'cache' "
+        "and created_at > now() - interval '24 hours' order by created_at desc limit 1",
+        (session_uuid(CACHE_NS + key),),
+        fetch=True,
+    ) or []
+    if not rows:
+        return None
+    content, meta = rows[0]
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except Exception:  # noqa: BLE001
+            meta = {}
+    return {"answer": content, "model": (meta or {}).get("model", "")}
+
+
+def cache_put(key: str, question: str, answer: str, model: str) -> None:
+    import json
+
+    if not answer or not answer.strip():
+        return
+    sid = touch_session(CACHE_NS + key)
+    if sid is None:
+        return
+    _query(
+        "insert into agent.messages (session_id, role, content, meta) values (%s, 'cache', %s, %s)",
+        (sid, answer[:4000], json.dumps({"model": model, "question": question[:300]}, ensure_ascii=False)),
+    )
+
+
 def list_sessions(limit: int = 100) -> list[dict[str, Any]]:
     rows = _query(
         "select s.id, s.created_at, s.last_seen, count(m.id) as messages, "

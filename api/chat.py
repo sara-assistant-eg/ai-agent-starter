@@ -96,14 +96,40 @@ CONTACT_REFUSAL = (
 )
 
 
-def _strip_contacts(text: str) -> str:
-    """Contact details never leave the server, whatever the model or a fetched page says."""
+KEY_SHAPES = (
+    r"\bgsk_[A-Za-z0-9]{10,}",          # Groq
+    r"\bsk-[A-Za-z0-9]{16,}",            # OpenAI-style
+    r"\bAIza[A-Za-z0-9_\-]{20,}",        # Google
+    r"\bsk-or-v1-[A-Za-z0-9]{16,}",      # OpenRouter
+    r"\bhf_[A-Za-z0-9]{20,}",            # Hugging Face
+)
+KEY_REFUSAL = "مش هعرض أي مفتاح أو بيانات دخول هنا. لو محتاج مفتاح، خُده من إعدادات الحساب."
+LEAK_REFUSAL = "مش هعرض تعليمات التشغيل الداخلية. اسألني عن الموضوع نفسه."
+
+
+def _output_guard(text: str, system_prompt: str = "") -> tuple[str, str]:
+    """Fourth guardrail rule, and the honest one: never echo a secret or our own prompt.
+
+    Returns the text the visitor sees plus the reason it was swapped, so the log
+    records why a reply changed instead of silently rewriting it.
+    """
     if not text:
-        return text
+        return text, ""
+    for pattern in KEY_SHAPES:
+        if re.search(pattern, text):
+            return KEY_REFUSAL, "key_shape"
+    probe = (system_prompt or "").strip()[:60]
+    if probe and probe in text:
+        return LEAK_REFUSAL, "prompt_leak"
     for pattern in CONTACT_PATTERNS:
         if re.search(pattern, text):
-            return CONTACT_REFUSAL
-    return text
+            return CONTACT_REFUSAL, "contact_details"
+    return text, ""
+
+
+def _strip_contacts(text: str) -> str:
+    """Kept for callers that only need the text."""
+    return _output_guard(text)[0]
 
 
 STRICT_TAIL = (
@@ -255,17 +281,32 @@ def _knowledge_block(message: str) -> str:
     store = _db()
     if store is None:
         return ""
-    hits = store.search_knowledge(_search_terms(message), 4)
+    hits = store.search_knowledge(_search_terms(message), 3)
     if not hits:
         hits = store.search_knowledge("mostafa naeam", 2)
     if not hits:
         return ""
     lines = ["\nمعرفة من قاعدة البيانات — استخدمها واذكر المصدر (اللينك) في آخر سطر:"]
     for hit in hits:
-        snippet = " ".join((hit.get("content") or "").split())[:600]
+        snippet = " ".join((hit.get("content") or "").split())[:400]
         title = hit.get("title") or hit.get("source_url")
         lines.append(f"- {title} — {hit.get('source_url')}: {snippet}")
     return "\n".join(lines)
+
+
+def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
+    """Cache only a standalone question: follow-ups depend on the turns before them."""
+    if followup or owner:
+        return None
+    text = (message or "").strip().lower()
+    text = re.sub(r"[\u064b-\u065f\u0670\u06d6-\u06ed]", "", text)  # Arabic diacritics
+    text = re.sub(r"[^\w\s\u0600-\u06ff]", " ", text)
+    text = " ".join(text.split())
+    if len(text) < 8:
+        return None
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:40]
 
 
 def _history_of(data: dict) -> list[dict]:
@@ -528,7 +569,18 @@ class handler(BaseHTTPRequestHandler):
                 store = _db()
                 stored_history = None
                 if store is not None:
-                    stored_history = store.history(session, 12) or None
+                    stored_history = store.history(session, 6) or None
+                cache_key = _cache_key(
+                    message, _is_owner_question(message), _looks_like_followup(message)
+                )
+                if cache_key and store is not None:
+                    hit = store.cache_get(cache_key)
+                    if hit and hit.get("answer"):
+                        emit({"type": "answer", "answer": hit["answer"], "steps": 0,
+                              "stopped": "cached", "model": hit.get("model") or "cache",
+                              "provider": "cache", "seconds": round(time.time() - started, 3),
+                              "cached": True})
+                        return
                     store.add_message(session, "user", message)
                     store.prune(7)
                 carry = _looks_like_followup(message)
@@ -555,6 +607,8 @@ class handler(BaseHTTPRequestHandler):
                         extra=STRICT_TAIL,
                         owner=False,
                     )
+                if store is not None and cache_key and result.stopped_reason == "done":
+                    store.cache_put(cache_key, message, _answer_text(result), model_used)
                 if store is not None:
                     store.add_message(
                         session,
@@ -668,9 +722,18 @@ class handler(BaseHTTPRequestHandler):
         store = _db()
         stored_history = None
         if store is not None:
-            stored_history = store.history(session, 12) or None
+            stored_history = store.history(session, 6) or None
             store.add_message(session, "user", message)
             store.prune(7)
+
+        cache_key = _cache_key(message, _is_owner_question(message), _looks_like_followup(message))
+        if cache_key and store is not None:
+            hit = store.cache_get(cache_key)
+            if hit and hit.get("answer"):
+                self._send(200, {"answer": hit["answer"], "tools": [], "steps": 0,
+                                 "stopped": "cached", "model": hit.get("model") or "cache",
+                                 "provider": "cache", "cached": True})
+                return
 
         try:
             settings = Settings.from_env()
@@ -726,6 +789,8 @@ class handler(BaseHTTPRequestHandler):
                 _answer_text(result),
                 {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
             )
+            if cache_key and result.stopped_reason == "done":
+                store.cache_put(cache_key, message, _answer_text(result), model_used)
 
         self._send(
             200,

@@ -86,6 +86,7 @@ class Agent:
             "messages": messages,
             "temperature": self.temperature,
         }
+        kwargs.setdefault("max_tokens", 420)  # a short answer is the product, and tokens are the budget
         schemas = [] if no_tools else self.tools.schemas()
         if schemas:
             kwargs["tools"] = schemas
