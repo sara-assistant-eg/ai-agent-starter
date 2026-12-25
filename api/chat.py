@@ -156,6 +156,16 @@ LOOKUP_TAIL = (
 SOURCE_LINE = re.compile(r"\n?\s*المصدر\s*:.{0,120}$", re.IGNORECASE)
 
 
+UNVERIFIED = "مش متأكد من المعلومة دي. محتاج أتأكد من مصدر الأول."
+
+
+def _lookup_guard(text: str, message: str, used_tool: bool, owner: bool) -> str:
+    """A named subject answered without a lookup is a guess: refuse to guess."""
+    if owner or used_tool or not text:
+        return text
+    return UNVERIFIED if LOOKUP_QUESTION.search(message or "") else text
+
+
 def _strip_fake_source(text: str, used_tool: bool) -> str:
     """A source line without a lookup is a fabrication: drop it."""
     if used_tool or not text:
@@ -395,7 +405,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v15"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v16"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -782,6 +792,12 @@ class handler(BaseHTTPRequestHandler):
                         "type": "answer",
                         "answer": _owner_guard(
                     _strip_fake_source(_answer_text(result), bool(result.tool_calls)),
+                    _is_owner_question(message),
+                )
+                if False else _lookup_guard(
+                    _strip_fake_source(_answer_text(result), bool(result.tool_calls)),
+                    message,
+                    bool(result.tool_calls),
                     _is_owner_question(message),
                 ),
                         "steps": result.steps,
