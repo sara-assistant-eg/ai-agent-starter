@@ -633,8 +633,17 @@ def build_default_registry() -> ToolRegistry:
             "required": ["query"],
         },
     )
+    wiki_calls = {"n": 0}
+
     def wikipedia_summary(query: str, lang: str = "ar") -> str:
         import requests
+
+        wiki_calls["n"] += 1
+        if wiki_calls["n"] > 2:
+            return (
+                "ERROR: you already have a Wikipedia result for this question. "
+                "Answer from it now, or say you are not sure. Do not look it up again."
+            )
 
         headers = {"User-Agent": "ai-agent-starter/0.1 (learning project)"}
 
