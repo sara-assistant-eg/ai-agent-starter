@@ -56,6 +56,38 @@ def _query(sql: str, params: tuple = (), fetch: bool = False) -> Any:
                 pass
 
 
+EXPORT_TABLES = ("sessions", "messages", "knowledge", "rate_limits")
+
+
+def export_page(table: str, limit: int = 500, offset: int = 0) -> dict | None:
+    """One page of one table, for the one-off migration export. Read-only."""
+    if table not in EXPORT_TABLES:
+        return None
+    import psycopg2.extras
+
+    conn = None
+    try:
+        conn = _connect()
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(f"select count(*) as n from agent.{table}")
+            total = int(cur.fetchone()["n"])
+            cur.execute(
+                f"select * from agent.{table} order by 1 limit %s offset %s",
+                (max(1, min(limit, 1000)), max(0, offset)),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+    except Exception as exc:  # noqa: BLE001
+        print(f"[db] export {table}: {type(exc).__name__}: {exc}", file=__import__("sys").stderr)
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return {"table": table, "total": total, "limit": limit, "offset": offset, "rows": rows}
+
+
 def touch_session(session: str) -> str | None:
     sid = session_uuid(session)
     _query(

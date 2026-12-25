@@ -24,6 +24,10 @@
       "destination": "/api/admin"
     },
     {
+      "source": "/admin/export",
+      "destination": "/api/admin"
+    },
+    {
       "source": "/api/feedback",
       "destination": "/api/chat"
     }

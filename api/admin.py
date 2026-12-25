@@ -157,6 +157,10 @@ class handler(BaseHTTPRequestHandler):
             )
             return
 
+        if urlsplit(self.path).path.rstrip("/").endswith("/export"):
+            self._export()
+            return
+
         query = parse_qs(urlsplit(self.path).query)
         session_id = (query.get("session") or [""])[0].strip()
         if session_id:
@@ -191,6 +195,40 @@ class handler(BaseHTTPRequestHandler):
             cookie=cookie,
             location="/admin",
         )
+
+    def _export(self) -> None:
+        """Temporary: one page of one table as JSON, for the D1 migration. Read-only."""
+        import json
+
+        try:
+            import db
+        except Exception:  # noqa: BLE001
+            self._send_json(500, {"error": "storage module missing"})
+            return
+        query = parse_qs(urlsplit(self.path).query)
+        table = (query.get("table") or [""])[0].strip()
+        try:
+            limit = int((query.get("limit") or ["500"])[0])
+            offset = int((query.get("offset") or ["0"])[0])
+        except ValueError:
+            self._send_json(400, {"error": "bad limit/offset"})
+            return
+        page = db.export_page(table, limit, offset)
+        if page is None:
+            self._send_json(404, {"error": "unknown table or query failed"})
+            return
+        self._send_json(200, page)
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        import json
+
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     # -- views --------------------------------------------------------
     def _render_list(self) -> None:
