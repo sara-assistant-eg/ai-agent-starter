@@ -80,7 +80,7 @@ class handler(BaseHTTPRequestHandler):
         return
 
     # -- helpers ------------------------------------------------------
-    def _send_html(self, status: int, body: str, cookie: str | None = None) -> None:
+    def _send_html(self, status: int, body: str, cookie: str | None = None, location: str | None = None) -> None:
         data = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -90,6 +90,8 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         if cookie:
             self.send_header("Set-Cookie", cookie)
+        if location:
+            self.send_header("Location", location)
         self.end_headers()
         self.wfile.write(data)
 
@@ -162,6 +164,7 @@ class handler(BaseHTTPRequestHandler):
             303,
             self._page("admin", "<p class=\"empty\">تم الدخول.</p><p><a href=\"/admin\">المحادثات</a></p>"),
             cookie=cookie,
+            location="/admin",
         )
 
     # -- views --------------------------------------------------------
