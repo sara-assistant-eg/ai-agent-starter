@@ -160,6 +160,46 @@ SOURCE_LINE = re.compile(r"\n?\s*المصدر\s*:.{0,120}$", re.IGNORECASE)
 
 UNVERIFIED = "مش متأكد من المعلومة دي. محتاج أتأكد من مصدر الأول."
 
+IDENTITY_ANY = re.compile(r"(مين|من هو|من هي|من كتب|من ألف|من الف)", re.IGNORECASE)
+IDENTITY_CUES = re.compile(
+    r"\b(?:مين|من|هو|هي|كتب|ألف|الف|تأليف|رواية|روايه|كتاب|المؤلف|مؤلف|صاحب|صاحبة)\b",
+    re.IGNORECASE,
+)
+
+
+def _identity_subject(message: str) -> str | None:
+    """The person or work an identity question is about, with the question words removed."""
+    if not IDENTITY_ANY.search(message or ""):
+        return None
+    text = (message or "").replace("؟", " ").replace("?", " ")
+    subject = " ".join(IDENTITY_CUES.sub(" ", text).split()).strip(" .،,:-")
+    return subject or None
+
+
+def _server_lookup(message: str, subject: str) -> tuple[str, str] | None:
+    """Look it up here, before the model is involved: (page title, extract) or None."""
+    try:
+        from agent_starter.tools import default_registry
+
+        out = str(default_registry(message).run("wikipedia_summary", {"query": subject, "lang": "ar"}))
+    except Exception as exc:  # noqa: BLE001
+        _log_error("server lookup", exc)
+        return None
+    if not out.startswith("PAGE:"):
+        return None
+    page, _, rest = out.partition("\n")
+    extract = rest.partition("EXTRACT:")[2].strip()
+    title = page.partition("PAGE:")[2].strip()
+    if not title or not extract:
+        return None
+    return title, extract
+
+
+EVIDENCE = (
+    "\nمصدر مؤكد من ويكيبيديا — جاوب منه هو بس، واذكر العنوان في آخر سطر كـ «المصدر: <العنوان>»:\n"
+    "PAGE: {title}\nEXTRACT: {extract}\n"
+)
+
 
 def _lookup_guard(text: str, message: str, used_tool: bool, owner: bool) -> str:
     """A named subject answered without a lookup is a guess: refuse to guess."""
@@ -178,9 +218,9 @@ def _strip_fake_source(text: str, used_tool: bool) -> str:
 OWNER_MARK = re.compile(r"مصطف[ىي]|mostafa|الوكيل", re.IGNORECASE)
 
 
-def _final_answer(result, message: str) -> str:
+def _final_answer(result, message: str, evidence: bool = False) -> str:
     """One place for every answer-side rule, in order."""
-    used_tool = bool(getattr(result, "tool_calls", None))
+    used_tool = bool(getattr(result, "tool_calls", None)) or evidence
     text = _strip_fake_source(_answer_text(result), used_tool)
     text = _lookup_guard(text, message, used_tool, _is_owner_question(message))
     return _owner_guard(text, _is_owner_question(message))
@@ -415,7 +455,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v20"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v21"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
@@ -729,6 +769,21 @@ class handler(BaseHTTPRequestHandler):
                 settings.memory_path = _memory_path()
                 registry = StreamingTools(default_registry(message), emit, owner=_is_owner_question(message))
 
+                evidence_block = ""
+                identity = _identity_subject(message)
+                if identity:
+                    found = _server_lookup(message, identity)
+                    if not found:
+                        store0 = _db()
+                        if store0 is not None:
+                            store0.add_message(session, "user", message)
+                            store0.add_message(session, "assistant", UNVERIFIED, {"model": "lookup", "steps": 0})
+                        emit({"type": "answer", "answer": UNVERIFIED, "steps": 0, "stopped": "no_evidence",
+                              "model": "lookup", "provider": "lookup", "seconds": round(time.time() - started, 2),
+                              "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+                        return
+                    evidence_block = EVIDENCE.format(title=found[0], extract=found[1])
+
                 expression = _arithmetic_only(message)
                 if expression:
                     answer = _math_answer(expression)
@@ -768,7 +823,7 @@ class handler(BaseHTTPRequestHandler):
                     tools=registry,
                     history=(stored_history or history) if carry else None,
                     base=base,
-                    extra=_knowledge_block(message) + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
+                    extra=_knowledge_block(message) + evidence_block + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
                     allowed=_tools_for(message, _is_owner_question(message)),
                     owner=_is_owner_question(message),
                 )
@@ -785,12 +840,12 @@ class handler(BaseHTTPRequestHandler):
                         owner=False,
                     )
                 if store is not None and cache_key and result.stopped_reason == "done":
-                    store.cache_put(cache_key, message, _final_answer(result, message), model_used)
+                    store.cache_put(cache_key, message, _final_answer(result, message, bool(evidence_block)), model_used)
                 if store is not None:
                     store.add_message(
                         session,
                         "assistant",
-                        _final_answer(result, message),
+                        _final_answer(result, message, bool(evidence_block)),
                         {
                             "model": model_used,
                             "steps": result.steps,
@@ -800,7 +855,7 @@ class handler(BaseHTTPRequestHandler):
                 emit(
                     {
                         "type": "answer",
-                        "answer": _final_answer(result, message),
+                        "answer": _final_answer(result, message, bool(evidence_block)),
                         "steps": result.steps,
                         "stopped": result.stopped_reason,
                         "model": model_used,
@@ -933,6 +988,21 @@ class handler(BaseHTTPRequestHandler):
             store.add_message(session, "user", message)
             store.prune(7)
 
+        evidence_block = ""
+        identity = _identity_subject(message)
+        if identity:
+            found = _server_lookup(message, identity)
+            if not found:
+                store = _db()
+                if store is not None:
+                    store.add_message(session, "user", message)
+                    store.add_message(session, "assistant", UNVERIFIED, {"model": "lookup", "steps": 0})
+                self._send(200, {"answer": UNVERIFIED, "tools": [], "steps": 0, "stopped": "no_evidence",
+                                 "model": "lookup", "provider": "lookup",
+                                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+                return
+            evidence_block = EVIDENCE.format(title=found[0], extract=found[1])
+
         expression = _arithmetic_only(message)
         if expression:
             answer = _math_answer(expression)
@@ -970,7 +1040,7 @@ class handler(BaseHTTPRequestHandler):
                 tools=registry,
                 history=(stored_history or history) if _looks_like_followup(message) else None,
                 base=base,
-                extra=_knowledge_block(message) + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
+                extra=_knowledge_block(message) + evidence_block + (ARITHMETIC_TAIL if _needs_calculator(message) else ""),
                 owner=_is_owner_question(message),
                 allowed=_tools_for(message, _is_owner_question(message)),
             )
@@ -1007,16 +1077,16 @@ class handler(BaseHTTPRequestHandler):
             store.add_message(
                 session,
                 "assistant",
-                _final_answer(result, message),
+                _final_answer(result, message, bool(evidence_block)),
                 {"model": model_used, "steps": result.steps, "stopped": result.stopped_reason},
             )
             if cache_key and result.stopped_reason == "done":
-                store.cache_put(cache_key, message, _final_answer(result, message), model_used)
+                store.cache_put(cache_key, message, _final_answer(result, message, bool(evidence_block)), model_used)
 
         self._send(
             200,
             {
-                "answer": _final_answer(result, message),
+                "answer": _final_answer(result, message, bool(evidence_block)),
                 "tools": result.tool_calls,
                 "steps": result.steps,
                 "stopped": result.stopped_reason,
