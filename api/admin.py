@@ -73,7 +73,9 @@ header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;gap:14
 header h1{font-size:17px;margin:0}
 header .sub{color:var(--muted);font-size:12.5px}
 main{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -14px}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
+td.mono,th{white-space:nowrap}
 th,td{text-align:start;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 tr:hover td{background:rgba(34,195,174,.05)}
@@ -228,10 +230,10 @@ class handler(BaseHTTPRequestHandler):
                 f"<span class=\"pill\">👎 {stats['down']}</span> "
                 f"<span class=\"pill\">المجموع {stats['total']}</span></p>"
                 + (
-                    "<table><thead><tr><th>الوقت</th><th>التصويت</th><th>السؤال</th><th>التعليق</th>"
-                    "<th>الموديل</th><th>الزمن</th></tr></thead><tbody>"
+                    "<div class=\"scroll\"><table><thead><tr><th>الوقت</th><th>التصويت</th><th>السؤال</th>"
+                    "<th>التعليق</th><th>الموديل</th><th>الزمن</th></tr></thead><tbody>"
                     + "".join(rows)
-                    + "</tbody></table>"
+                    + "</tbody></table></div>"
                     if rows
                     else ""
                 )
@@ -254,10 +256,10 @@ class handler(BaseHTTPRequestHandler):
                 "</tr>"
             )
         table = (
-            "<table><thead><tr><th>session</th><th>أول ظهور</th><th>آخر ظهور</th>"
+            "<div class=\"scroll\"><table><thead><tr><th>session</th><th>أول ظهور</th><th>آخر ظهور</th>"
             "<th>رسائل</th><th>أول سطر</th></tr></thead><tbody>"
             + "".join(rows)
-            + "</tbody></table>"
+            + "</tbody></table></div>"
         )
         self._send_html(200, self._page("المحادثات", summary + table))
 
