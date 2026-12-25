@@ -15,6 +15,7 @@ import os
 import sys
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, urlsplit
+from zoneinfo import ZoneInfo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -24,6 +25,30 @@ if API not in sys.path:
     sys.path.insert(0, API)
 
 COOKIE = "agent_admin"
+CAIRO = ZoneInfo("Africa/Cairo")
+
+
+def _cairo(value) -> str:
+    """Timestamps in the visitor's timezone, not the server's."""
+    if value is None:
+        return ""
+    try:
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=ZoneInfo("UTC"))
+        return value.astimezone(CAIRO).strftime("%Y-%m-%d %H:%M")
+    except Exception:  # noqa: BLE001
+        return str(value)[:16]
+
+
+def _cairo_seconds(value) -> str:
+    if value is None:
+        return ""
+    try:
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=ZoneInfo("UTC"))
+        return value.astimezone(CAIRO).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:  # noqa: BLE001
+        return str(value)[:19]
 
 
 def _admin_code() -> str:
@@ -188,8 +213,8 @@ class handler(BaseHTTPRequestHandler):
             rows.append(
                 "<tr>"
                 f"<td class=\"mono\"><a href=\"/admin?session={quote(item['id'])}\">{item['id'][:8]}</a></td>"
-                f"<td class=\"mono\">{item['created_at']:%Y-%m-%d %H:%M}</td>"
-                f"<td class=\"mono\">{item['last_seen']:%Y-%m-%d %H:%M}</td>"
+                f"<td class=\"mono\">{_cairo(item['created_at'])}</td>"
+                f"<td class=\"mono\">{_cairo(item['last_seen'])}</td>"
                 f"<td><span class=\"pill\">{item['messages']}</span></td>"
                 f"<td>{first_html}</td>"
                 "</tr>"
@@ -225,7 +250,7 @@ class handler(BaseHTTPRequestHandler):
             blocks.append(
                 f"<div class=\"turn {html.escape(role)}\">"
                 f"<div class=\"who\"><span>{html.escape(label)}</span>"
-                f"<span>{turn['created_at']:%Y-%m-%d %H:%M:%S}</span>{extra}</div>"
+                f"<span>{_cairo_seconds(turn['created_at'])}</span>{extra}</div>"
                 f"<div class=\"body\">{html.escape(turn['content'])}</div></div>"
             )
         inner = (
