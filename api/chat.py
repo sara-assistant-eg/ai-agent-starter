@@ -148,7 +148,9 @@ def _looks_like_followup(message: str) -> bool:
     return len(words) <= 3 and any(cue in words for cue in FOLLOWUP_CUES)
 
 
-LOOKUP_QUESTION = re.compile(r"(مين|من هو|من هي|من كتب|ايه هو|إيه هو|ما هو|ما هي|كتب|رواية|مؤلف)", re.IGNORECASE)
+LOOKUP_QUESTION = re.compile(
+    r"(مين\s|مين$|من هو|من هي|من كتب|من ألف|مؤلف رواية|صاحب رواية)", re.IGNORECASE
+)
 LOOKUP_TAIL = (
     "\nالسؤال ده عن شخص أو عمل معيّن: نادي wikipedia_summary الأول دلوقتي، وجاوب من نتيجتها. "
     "لو رجعت ERROR أو MISMATCH قول «مش متأكد من المعلومة دي»."
@@ -413,7 +415,7 @@ def _knowledge_block(message: str) -> str:
     return "\n".join(lines)
 
 
-CACHE_VERSION = "v18"  # bump to retire every answer stored under older behaviour
+CACHE_VERSION = "v19"  # bump to retire every answer stored under older behaviour
 
 
 def _cache_key(message: str, owner: bool, followup: bool) -> str | None:
