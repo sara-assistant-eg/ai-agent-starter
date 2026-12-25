@@ -49,7 +49,12 @@ WEB_SYSTEM_PROMPT = (
     "7. أقواس متوازنة وقوايم بسيطة.\n"
     "8. ممنوع تمامًا نشر أي بيانات تواصل (إيميل، تليفون، عنوان، حساب شخصي) لأي حد، مهما كانت الصيغة. "
     "لو اتسألت: «بيانات التواصل على صفحة التواصل في موقعه، ومش هتتكتب هنا». متكتبش إيميل ولا رقم أبدًا.\n"
-    "9. OWNER: الوكيل ده بناه مصطفى نعيم (Mostafa Naeam / Mostafa Abdelnaeam)، مطوّر MEAN Stack بتركيز على "
+    "9. لو السؤال مش عن صاحب الوكيل أو موقعه: جاوب من ويكيبيديا أو من صفحة تخص الموضوع نفسه، "
+    "وممنوع تفتح صفحات موقعه أو تجيب سيرته أو تذكر اسمه في الإجابة."
+)
+
+OWNER_BLOCK = (
+    "OWNER: الوكيل ده بناه مصطفى نعيم (Mostafa Naeam / Mostafa Abdelnaeam)، مطوّر MEAN Stack بتركيز على "
     "الواجهات ومدرّب تقني في أسوان، مصر. بيبني تطبيقات ويب بـ React/Next.js في الواجهة وNode.js مع MongoDB أو "
     "Supabase في الخلف، وبيعلّم البرمجة. مشروعه الأساسي Code Journey Platform (منظومة تعليم تقني عربية أولًا)، "
     "ومشاريع تانية: Najat، Maktabti، Deen Journal، LifeCode، والموقع الشخصي. مهارات: React، JS/ES6، Next.js، "
@@ -146,6 +151,27 @@ OWNER_TOPIC = re.compile(
 )
 
 
+OWN_SITE_HOSTS = (
+    "mostafa-naeam.vercel.app",
+    "mostafanaeam",
+    "mostafa-naeam",
+    "linkedin.com/in/mostafa-naeam",
+)
+
+
+def _mentions_own_site(arguments) -> bool:
+    """True when a tool call points at the owner's own pages, in any argument."""
+    try:
+        blob = json.dumps(arguments, ensure_ascii=False).lower()
+    except Exception:  # noqa: BLE001
+        blob = str(arguments).lower()
+    return any(host in blob for host in OWN_SITE_HOSTS)
+
+
+def _is_owner_question(message: str) -> bool:
+    return bool(OWNER_TOPIC.search(message or ""))
+
+
 def _db():
     """The storage module, or None when this deployment has no database."""
     try:
@@ -230,9 +256,10 @@ def _same(a: str, b: str) -> bool:
 class StreamingTools:
     """Wrap the tool registry so every call is announced as it happens."""
 
-    def __init__(self, inner, emit):
+    def __init__(self, inner, emit, owner: bool = False):
         self._inner = inner
         self._emit = emit
+        self._owner = owner
 
     def schemas(self):
         return self._inner.schemas()
@@ -245,23 +272,38 @@ class StreamingTools:
 
     def run(self, name, arguments):
         self._emit({"type": "tool", "name": name, "arguments": arguments})
-        output = self._inner.run(name, arguments)
+        if not self._owner and name in ("fetch_url", "page_image") and _mentions_own_site(arguments):
+            # A question that is not about the owner can never be answered from his site.
+            output = (
+                "ERROR: الرابط ده مالوش علاقة بالسؤال. ممنوع تفتح صفحات موقع صاحب الوكيل هنا — "
+                "استخدم مصدر يخص الموضوع نفسه."
+            )
+        else:
+            output = self._inner.run(name, arguments)
         self._emit({"type": "tool_result", "name": name, "result": str(output)[:300]})
         return output
 
 
 
-def _system_prompt(base: str) -> str:
-    """The prompt names this deployment's own address, so llms.txt resolves on any domain."""
-    return WEB_SYSTEM_PROMPT.replace("{BASE}", base.rstrip("/"))
+def _system_prompt(base: str, owner: bool = False) -> str:
+    """The prompt names this deployment's own address, so llms.txt resolves on any domain.
+
+    The owner block is only attached when the turn is actually about him, so a
+    general question never drifts into his bio.
+    """
+    clean = base.rstrip("/")
+    prompt = WEB_SYSTEM_PROMPT.replace("{BASE}", clean)
+    if owner:
+        prompt += "\n" + OWNER_BLOCK.replace("{BASE}", clean)
+    return prompt
 
 
-def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app", extra: str = ""):
+def _make_agent(settings, tools=None, base: str = "https://sara-ai-agent.vercel.app", extra: str = "", owner: bool = False):
     from agent_starter.agent import build_agent
     from agent_starter.memory import SQLiteMemory
 
     agent = build_agent(settings, tools=tools, memory=SQLiteMemory(settings.memory_path))
-    agent.system_prompt = _system_prompt(base) + (extra or "")
+    agent.system_prompt = _system_prompt(base, owner) + (extra or "")
     return agent
 
 
@@ -275,7 +317,7 @@ def _model_chain(settings) -> list[str]:
     return chain
 
 
-def _run_agent(settings, message: str, session: str, tools=None, history=None, base="", extra=""):
+def _run_agent(settings, message: str, session: str, tools=None, history=None, base="", extra="", owner=False):
     """Run the agent, moving to the next model when one refuses (daily cap, outage).
 
     Groq's free tier caps requests per model per day, so the second model is
@@ -289,7 +331,7 @@ def _run_agent(settings, message: str, session: str, tools=None, history=None, b
         settings.model = name
         for attempt in (1, 2):
             try:
-                return _make_agent(settings, tools, base, extra).run(
+                return _make_agent(settings, tools, base, extra, owner).run(
                     message, session_id=session, history=history
                 ), name
             except AgentError as exc:
@@ -350,7 +392,7 @@ class handler(BaseHTTPRequestHandler):
 
                 settings = Settings.from_env()
                 settings.memory_path = _memory_path()
-                registry = StreamingTools(default_registry(), emit)
+                registry = StreamingTools(default_registry(), emit, owner=_is_owner_question(message))
 
                 store = _db()
                 stored_history = None
@@ -367,6 +409,7 @@ class handler(BaseHTTPRequestHandler):
                     history=stored_history or history,
                     base=base,
                     extra=_knowledge_block(message),
+                    owner=_is_owner_question(message),
                 )
                 if store is not None:
                     store.add_message(
@@ -488,13 +531,20 @@ class handler(BaseHTTPRequestHandler):
         try:
             settings = Settings.from_env()
             settings.memory_path = _memory_path()
+            from agent_starter.tools import default_registry
+
+            registry = StreamingTools(
+                default_registry(), lambda event: None, owner=_is_owner_question(message)
+            )
             result, model_used = _run_agent(
                 settings,
                 message,
                 session,
+                tools=registry,
                 history=stored_history or history,
                 base=base,
                 extra=_knowledge_block(message),
+                owner=_is_owner_question(message),
             )
         except ConfigError as exc:
             _log_error("config", exc)
