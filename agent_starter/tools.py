@@ -527,6 +527,7 @@ def _wiki_tokens(text: str) -> set[str]:
     clean = unicodedata.normalize("NFKD", text or "")
     clean = re.sub(r"[\u064b-\u065f\u0670\u06d6-\u06ed]", "", clean)  # Arabic diacritics
     clean = re.sub(r"\([^)]*\)", " ", clean)                             # drop "(رواية)" style qualifiers
+    clean = re.sub(r"[\u060c\u061b\u061f\u066a-\u066d\u06d4]", " ", clean)  # ؟ ، ؛ ٪
     clean = re.sub(r"[^\w\s\u0600-\u06ff]", " ", clean).lower()
     words = set()
     for word in clean.split():
