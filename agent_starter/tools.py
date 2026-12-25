@@ -536,6 +536,8 @@ def _wiki_tokens(text: str) -> set[str]:
         if word.startswith("و") and len(word) > 3:  # وتناسب -> تناسب
             word = word[1:]
         words.add(word)
+        if word.startswith("ال") and len(word) > 4:  # الحوسبة -> حوسبة
+            words.add(word[2:])
     return {w for w in words if w not in WIKI_STOPWORDS}
 
 
