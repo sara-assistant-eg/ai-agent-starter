@@ -31,3 +31,25 @@ def test_unexpected_bug_does_not_leak_internals():
 
     assert line == GENERIC_MESSAGE
     assert "KeyError" not in line
+
+
+def test_contact_details_never_reach_the_browser():
+    import importlib
+
+    chat = importlib.import_module("api.chat")
+    blocked = [
+        "ايميله mnaeam10@gmail.com",
+        "تليفونه +20 111 493 8410",
+        "رقمه 01114938410",
+        "call 555-123-4567",
+    ]
+    for text in blocked:
+        assert chat._strip_contacts(text) == chat.CONTACT_REFUSAL
+
+    allowed = [
+        "الساعة 01:39 في القاهرة.",
+        "850 × 0.14 + 12 = 131",
+        "اللينك https://github.com/mostafanaeam",
+    ]
+    for text in allowed:
+        assert chat._strip_contacts(text) == text
